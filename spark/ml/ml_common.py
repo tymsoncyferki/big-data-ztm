@@ -168,6 +168,55 @@ def write_text(spark: SparkSession, uri: str, text: str) -> None:
         writer.close()
 
 
+def read_text(spark: SparkSession, uri: str) -> str | None:
+    """Read a small HDFS metadata file on the driver."""
+    jvm, fs, path = _fs(spark, uri)
+    if not fs.exists(path):
+        return None
+    reader = jvm.java.io.BufferedReader(jvm.java.io.InputStreamReader(fs.open(path), "UTF-8"))
+    try:
+        lines = []
+        while True:
+            line = reader.readLine()
+            if line is None:
+                break
+            lines.append(line)
+        return "\n".join(lines)
+    finally:
+        reader.close()
+
+
+def atomic_write_text(spark: SparkSession, uri: str, text: str) -> None:
+    """Publish pointer on HDFS by writing a sibling temp file then atomic replace.
+
+    Requires Hadoop FileContext with Options.Rename.OVERWRITE (HDFS). Do not
+    delete the old pointer before the rename. Failure leaves it untouched.
+    """
+    import uuid
+
+    jvm, fs, dest = _fs(spark, uri)
+    fs.mkdirs(dest.getParent())
+    temp = jvm.org.apache.hadoop.fs.Path(f"{uri}.tmp-{uuid.uuid4().hex}")
+    try:
+        writer = jvm.java.io.OutputStreamWriter(fs.create(temp, False), "UTF-8")
+        try:
+            writer.write(text)
+        finally:
+            writer.close()
+        ctx = jvm.org.apache.hadoop.fs.FileContext.getFileContext(
+            dest.toUri(), spark.sparkContext._jsc.hadoopConfiguration()
+        )
+        # Py4J does not expand Java varargs: rename expects Rename[], not Rename.
+        options = spark.sparkContext._gateway.new_array(
+            jvm.org.apache.hadoop.fs.Options.Rename, 1
+        )
+        options[0] = jvm.org.apache.hadoop.fs.Options.Rename.OVERWRITE
+        ctx.rename(temp, dest, options)
+    finally:
+        if fs.exists(temp):
+            fs.delete(temp, False)
+
+
 def date_range(start: str, end: str) -> list[str]:
     d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
     return [(d0 + timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
@@ -200,8 +249,7 @@ class BatchLock:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             self._handle = open(self.path, "a+")
         except OSError as exc:
-            LOG.warning("Cannot open lock file %s (%s); running WITHOUT the batch lock", self.path, exc)
-            return self
+            raise RuntimeError(f"Cannot open shared batch lock {self.path}") from exc
         deadline = time.monotonic() + self.timeout_s
         while True:
             try:

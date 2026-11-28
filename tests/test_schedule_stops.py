@@ -9,6 +9,7 @@ from schedule_stops import (
     build_schedule_stops,
     schedule_dates,
     stored_feed_version,
+    active_schedule,
 )
 
 FEED = "2026-11-15-abcdef123456"
@@ -47,7 +48,8 @@ def _mini_lake(spark, tmp_path, feed=FEED):
 
 
 def _read(spark, base, day="2026-11-16"):
-    return spark.read.parquet(f"{base}{OUTPUT}/service_date={day}")
+    pointer = active_schedule(spark, base, day)
+    return spark.read.parquet(pointer["path"])
 
 
 def test_schedule_dates():
@@ -95,9 +97,10 @@ def test_other_dates_are_not_touched(spark, tmp_path):
     assert _read(spark, base).count() == 5
 
 
-def test_new_feed_version_replaces_the_partition(spark, tmp_path):
+def test_new_feed_version_switches_active_version(spark, tmp_path):
     base = _mini_lake(spark, tmp_path)
     build_schedule_stops(spark, base, ["2026-11-16"])
+    old_path = active_schedule(spark, base, "2026-11-16")["path"]
     # a newer feed (downloaded on the 16th) also covers the 16th
     cl, en = f"{base}/data/cleaned", f"{base}/data/enriched"
     _write(spark, [(FEED2, "S1", DAY, 1)],
@@ -121,6 +124,7 @@ def test_new_feed_version_replaces_the_partition(spark, tmp_path):
     result = build_schedule_stops(spark, base, ["2026-11-16"])
     assert result["2026-11-16"] == {"status": "built", "feed_version": FEED2, "rows": 1}
     assert [r["trip_id"] for r in _read(spark, base).collect()] == ["T9"]
+    assert len(spark.read.parquet(old_path).collect()) == 5  # immutable old data
 
 
 def test_missing_trip_services_is_not_an_error(spark, tmp_path):
@@ -134,3 +138,19 @@ def test_refuses_static_overwrite_mode(spark, tmp_path):
     fresh.conf.set("spark.sql.sources.partitionOverwriteMode", "static")
     with pytest.raises(RuntimeError):
         build_schedule_stops(fresh, f"file://{tmp_path}", ["2026-11-16"])
+
+def test_failed_schedule_publication_keeps_old_version(spark, tmp_path, monkeypatch):
+    import schedule_stops
+
+    base = _mini_lake(spark, tmp_path)
+    build_schedule_stops(spark, base, ["2026-11-16"])
+    old = active_schedule(spark, base, "2026-11-16")
+
+    def fail_publish(*args):
+        raise OSError("simulated pointer failure")
+
+    monkeypatch.setattr(schedule_stops, "atomic_write_text", fail_publish)
+    with pytest.raises(OSError, match="simulated"):
+        build_schedule_stops(spark, base, ["2026-11-16"], force=True)
+    assert active_schedule(spark, base, "2026-11-16") == old
+    assert spark.read.parquet(old["path"]).count() == 5

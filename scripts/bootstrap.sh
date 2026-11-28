@@ -9,8 +9,8 @@ usage() {
 Usage: bash scripts/bootstrap.sh [--with-data | --no-data] [--with-schedule | --no-schedule]
   --with-data       Enable simulator and daily GTFS; download GTFS immediately if HDFS is empty.
   --no-data         (default) Stop simulator and the NiFi GTFS download schedule.
-  --with-schedule   Start the Docker batch scheduler (every 15 minutes).
-  --no-schedule     (default) Stop the optional Docker batch scheduler.
+  --with-schedule   Start Apache Airflow scheduling (every 15 minutes).
+  --no-schedule     (default) Stop the optional Airflow scheduler.
 
 Always starts HDFS, Kafka and NiFi, initializes NiFi flows,
 and runs one incremental Spark batch (JSON then GTFS). Optional services can be toggled later using
@@ -69,7 +69,7 @@ if command -v crontab >/dev/null 2>&1; then
 fi
 
 echo '[1/7] Starting HDFS, Kafka and NiFi...'
-"${compose[@]}" up -d --build --remove-orphans
+"${compose[@]}" up -d --build
 
 echo '[2/7] Preparing Kafka topics...'
 bash scripts/init-kafka.sh
@@ -93,14 +93,14 @@ echo '[6/7] Running one incremental Spark batch...'
 bash scripts/run-scheduled.sh
 
 if [[ "$schedule_mode" == with-schedule ]]; then
-  echo '[7/7] Starting Docker batch scheduler...'
+  echo '[7/7] Starting Apache Airflow scheduler...'
   bash scripts/start-schedule.sh
 else
-  echo '[7/7] Stopping optional Docker batch scheduler...'
+  echo '[7/7] Stopping optional Apache Airflow scheduler...'
   bash scripts/stop-schedule.sh
 fi
 
 echo 'Bootstrap completed.'
 echo 'NiFi: https://localhost:8443/nifi | HDFS: http://localhost:9870'
-echo "Simulator: $data_mode | Docker schedule: $schedule_mode"
+echo "Simulator: $data_mode | Airflow schedule: $schedule_mode"
 echo 'One-off batch: bash scripts/run-scheduled.sh'

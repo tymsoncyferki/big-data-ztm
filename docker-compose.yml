@@ -3,6 +3,35 @@
 # Project name is big-data-ztm; do not mix with a running portable stack.
 name: big-data-ztm
 
+# Airflow is opt-in via the orchestration profile. DockerOperator launches
+# the existing Spark image on the same Compose network, not a new Spark cluster.
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/airflow/Dockerfile
+  image: big-data-ztm-airflow:3.4.0
+  profiles: ["orchestration"]
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-environment
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__PARALLELISM: "2"
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg://airflow:${AIRFLOW_DB_PASSWORD:-change_this_before_enabling_airflow}@airflow-postgres:5432/airflow"
+    AIRFLOW__API_AUTH__JWT_SECRET: "${AIRFLOW_JWT_SECRET:-change_this_before_enabling_airflow}"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
+    MODEL_MAX_ROWS: "${MODEL_MAX_ROWS:-100000}"
+    PYTHONUNBUFFERED: "1"
+    TZ: Europe/Warsaw
+  volumes: &airflow-volumes
+    - airflow_home:/opt/airflow
+    - ./airflow/dags:/opt/airflow/dags:ro
+  restart: unless-stopped
+
 services:
   hadoop-permissions:
     image: apache/hadoop:3.4.3
@@ -77,6 +106,7 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+      KAFKA_LOG_RETENTION_HOURS: "${KAFKA_RETENTION_HOURS:-168}"
       TZ: Europe/Warsaw
     mem_limit: 768m
     volumes:
@@ -163,7 +193,7 @@ services:
     restart: "no"
 
   # Spark-only image for manual and scheduled batch jobs.
-  # The scheduler never mounts /var/run/docker.sock.
+  # The Spark batch container itself never mounts /var/run/docker.sock.
   batch-runner:
     profiles: ["analytics"]
     build:
@@ -179,6 +209,7 @@ services:
       HDFS_BASE: hdfs://namenode:8020
       SPARK_LOCALITY_WAIT: "${SPARK_LOCALITY_WAIT:-0s}"
       SPARK_SCHEDULER_DEBUG: "${SPARK_SCHEDULER_DEBUG:-0}"
+      MODEL_MAX_ROWS: "${MODEL_MAX_ROWS:-100000}"
       TZ: Europe/Warsaw
     volumes: &batch_volumes
       - ./spark:/opt/project/spark:ro
@@ -189,17 +220,202 @@ services:
         condition: service_started
     restart: "no"
 
-  batch-scheduler:
-    profiles: ["scheduler"]
-    image: big-data-ztm-batch:latest
-    command: ["python3", "-u", "/opt/project/scripts/container_scheduler.py", "--loop"]
-    mem_limit: 3g
-    environment: *batch_environment
-    volumes: *batch_volumes
+  # PostgreSQL stores Airflow metadata and completed task state across restarts.
+  airflow-postgres:
+    profiles: ["orchestration"]
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: "${AIRFLOW_DB_PASSWORD:-change_this_before_enabling_airflow}"
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Run migrations once before the other Airflow services start.
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: ["/bin/bash", "-ec"]
+    command: ["airflow db migrate"]
     depends_on:
+      airflow-postgres:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-api-server:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-api-server:
+        condition: service_healthy
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    # DockerOperator talks to the Docker daemon. Matching the host socket GID
+    # keeps the Airflow process non-root (Docker socket still grants host-level control).
+    group_add: ["${DOCKER_GID:-0}"]
+    volumes:
+      - airflow_home:/opt/airflow
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-api-server:
+        condition: service_healthy
+      airflow-dag-processor:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname $${HOSTNAME}"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # Persistent serving storage for near-real-time observations and historical aggregates.
+  cassandra:
+    profiles: ["serving"]
+    image: cassandra:5.0.9
+    hostname: cassandra
+    environment:
+      CASSANDRA_CLUSTER_NAME: ztm-local
+      CASSANDRA_DC: datacenter1
+      MAX_HEAP_SIZE: 1024M
+      HEAP_NEWSIZE: 256M
+    ports:
+      - "127.0.0.1:9042:9042"
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh 127.0.0.1 9042 -e 'DESCRIBE KEYSPACES' >/dev/null 2>&1"]
+      interval: 20s
+      timeout: 15s
+      retries: 25
+      start_period: 120s
+    restart: unless-stopped
+
+  # Create tables once; idempotent DDL permits re-running after schema changes.
+  cassandra-init:
+    profiles: ["serving"]
+    image: cassandra:5.0.9
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["cqlsh cassandra 9042 -f /schema/schema.cql"]
+    volumes:
+      - ./cassandra/schema.cql:/schema/schema.cql:ro
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    restart: "no"
+
+  # Continuous Spark Structured Streaming job. Reuses existing Spark image.
+  spark-streaming:
+    profiles: ["streaming"]
+    build:
+      context: .
+      dockerfile: docker/batch/Dockerfile
+    image: big-data-ztm-batch:latest
+    command: ["bash", "/opt/project/scripts/run-streaming.sh"]
+    mem_limit: "${STREAM_MEM_LIMIT:-4g}"
+    environment:
+      PYSPARK_PYTHON: python3
+      PYTHONUNBUFFERED: "1"
+      SPARK_LOCAL_HOSTNAME: localhost
+      HDFS_BASE: hdfs://namenode:8020
+      KAFKA_BOOTSTRAP: kafka:19092
+      CASSANDRA_HOST: cassandra
+      STREAM_STARTING_OFFSETS: "${STREAM_STARTING_OFFSETS:-earliest}"
+      STREAM_TRIGGER: "${STREAM_TRIGGER:-30 seconds}"
+      STREAM_SHARDS: "${STREAM_SHARDS:-8}"
+      STREAM_MAX_OFFSETS_PER_TRIGGER: "${STREAM_MAX_OFFSETS_PER_TRIGGER:-500}"
+      STREAM_DRIVER_MEMORY: "${STREAM_DRIVER_MEMORY:-2500m}"
+      ONLINE_HISTORY_MINUTES: "${ONLINE_HISTORY_MINUTES:-20}"
+      ONLINE_HISTORY_CACHE: "${ONLINE_HISTORY_CACHE:-false}"
+      ONLINE_HISTORY_CACHE_MAX_ROWS: "${ONLINE_HISTORY_CACHE_MAX_ROWS:-100000}"
+      ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS: "${ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS:-2000}"
+      ENABLE_SCHEDULE_LOOKUP: "${ENABLE_SCHEDULE_LOOKUP:-true}"
+      ENABLE_MODEL_INFERENCE: "${ENABLE_MODEL_INFERENCE:-true}"
+      MODEL_ROOT: hdfs://namenode:8020/data/models/delay_prediction
+      TZ: Europe/Warsaw
+    volumes:
+      - ./spark:/opt/project/spark:ro
+      - ./scripts/run-streaming.sh:/opt/project/scripts/run-streaming.sh:ro
+    depends_on:
+      cassandra-init:
+        condition: service_completed_successfully
       namenode:
         condition: service_started
+      kafka:
+        condition: service_started
     restart: unless-stopped
+
+  # Read-only Cassandra dashboard. Port is intentionally bound to localhost.
+  dashboard:
+    profiles: ["dashboard"]
+    build:
+      context: .
+      dockerfile: docker/dashboard/Dockerfile
+    image: big-data-ztm-dashboard:latest
+    ports:
+      - "127.0.0.1:8501:8501"
+    environment:
+      CASSANDRA_HOST: cassandra
+      CASSANDRA_PORT: "9042"
+      STREAM_SHARDS: "${STREAM_SHARDS:-8}"
+      ONLINE_HISTORY_MINUTES: "${ONLINE_HISTORY_MINUTES:-20}"
+      TZ: Europe/Warsaw
+    depends_on:
+      cassandra-init:
+        condition: service_completed_successfully
+    mem_limit: 768m
+    restart: unless-stopped
+
+  # Optional one-off historical serving job, runs only on request.
+  history-loader:
+    profiles: ["serving-tools"]
+    image: big-data-ztm-batch:latest
+    command: ["bash", "/opt/project/scripts/run-history.sh"]
+    mem_limit: 3g
+    environment:
+      PYSPARK_PYTHON: python3
+      PYTHONUNBUFFERED: "1"
+      SPARK_LOCAL_HOSTNAME: localhost
+      HDFS_BASE: hdfs://namenode:8020
+      CASSANDRA_HOST: cassandra
+      TZ: Europe/Warsaw
+    volumes:
+      - ./spark:/opt/project/spark:ro
+      - ./scripts/run-history.sh:/opt/project/scripts/run-history.sh:ro
+      - batch_lock:/var/lock/ztm
+    depends_on:
+      cassandra-init:
+        condition: service_completed_successfully
+      namenode:
+        condition: service_started
+    restart: "no"
 
   # sends healthchecks.io pings every 15 minutes (URLs from .env)
   heartbeat:
@@ -233,3 +449,6 @@ volumes:
   hdfs_datanode:
   kafka_data:
   batch_lock:
+  airflow_home:
+  airflow_postgres_data:
+  cassandra_data:

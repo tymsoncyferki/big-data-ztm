@@ -1,6 +1,6 @@
 """Synchronized *source simulator* for Warsaw transit data.
 
-GPS snapshots are fetched every 10 seconds and sent unchanged 15 minutes
+GPS snapshots are fetched every 20 seconds and sent unchanged 15 minutes
 later (measured from receipt). Weather and Warsaw-only air quality are polled
 every minute, then emitted every 30 seconds for event time 15 minutes ago.
 Environmental values are interpolated if a later source observation is known;
@@ -40,7 +40,7 @@ GPS_URL = "https://mkuran.pl/gtfs/warsaw/positions.json"
 WEATHER_URL = "https://dane.um.warszawa.pl/api/action/get_zom_pogoda"
 AIR_URL = "https://dane.um.warszawa.pl/api/action/get_bopipk_monitoring_jakosci_powietrza"
 
-GPS_POLL_SECONDS = 10
+GPS_POLL_SECONDS = 20
 WEATHER_POLL_SECONDS = 60
 AIR_POLL_SECONDS = 60
 BUFFER_SECONDS = 15 * 60
@@ -382,7 +382,7 @@ class Simulator:
                  BUFFER_SECONDS // 60, ENVIRONMENT_SECONDS,
                  "SEND" if self.send else "PREVIEW")
         # Fetching is concurrent so a slow environmental API does not prevent
-        # 10-second GPS polling or the independent replay/publishing loop.
+        # 20-second GPS polling or the independent replay/publishing loop.
         schedules = {
             "gps": {"next": 0.0, "interval": GPS_POLL_SECONDS,
                     "fetcher": self.sources.gps, "future": None},

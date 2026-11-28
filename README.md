@@ -20,16 +20,27 @@ Apache Spark processes stored data in three batch stages:
    the delay 10 minutes ahead as the target (`ml_dataset`). Code is in
    `spark/ml/`; definitions are in [docs/ml-dataset.md](docs/ml-dataset.md).
 
-All three stages run in every full batch cycle, and the optional Docker
-scheduler runs subsequent cycles every 15 minutes. Stage 3 rebuilds only the
-last 2 UTC days, one day at a time, at most every 12 hours (`ML_STAGE_DAYS`,
-`ML_STAGE_MIN_INTERVAL_MIN`); a failure there is logged and never fails the
-cleaning stages. Use `bash scripts/build-ml-dataset.sh` for a full or
-historical rebuild. Historical statistics, model training, Spark Structured
-Streaming and Cassandra are planned, not implemented.
+Airflow orchestrates two dependent tasks every 15 minutes: `spark_batch`
+(Raw → Cleaned and GTFS enrichment) and `ml_refresh` (Stage 3: timetable
+`schedule_stops` and `ml_dataset`). They use the same Spark image and shared
+lock, but failures are reported and retried separately. Stage 3 rebuilds only
+recent GPS dates (default 2 UTC days), no more often than once every 12 hours.
+For older dates use `bash scripts/build-ml-dataset.sh` manually.
 
-Stage 3 also prepares the timetable lookup for the future streaming job:
-`/data/enriched/schedule_stops/` holds one row per scheduled stop of every trip
+The optional online serving layer is implemented: Kafka → Spark Structured
+Streaming → Cassandra → Streamlit. Training a versioned Spark GBT regressor
+uses the rich historical ML dataset (GPS, GTFS, motion, past delays, weather
+and air quality), and Spark Streaming prepares those same feature definitions
+from rolling Cassandra observations, publishing missingness explicitly.
+The dashboard deliberately shows source observations delayed by ~15 minutes.
+See [docs/online-serving.md](docs/online-serving.md) and
+[docs/model-training-and-inference.md](docs/model-training-and-inference.md).
+
+Stage 3 also prepares the timetable lookup for Spark Streaming:
+`/data/enriched/schedule_stops_versions/` stores immutable versions for each
+GTFS service date. The corresponding JSON pointer in
+`/data/enriched/schedule_stops_active/` is atomically published after a
+complete write. Each version holds one row per scheduled stop of every trip
 (stop position, scheduled time as UTC epoch seconds, route and headsign), built
 from `gtfs_trip_services` and the cleaned `gtfs_stop_times` and `gtfs_stops` of
 the same feed. It covers yesterday, today and tomorrow in Warsaw time, because
@@ -61,8 +72,13 @@ GPS / weather / air-quality APIs
                                |
                       HDFS /data/enriched
 
-Planned online pipeline:
-Kafka + GTFS reference data from HDFS → Spark Structured Streaming → Cassandra
+Online serving:
+Kafka + versioned GTFS schedule + recent Cassandra environment/history
+   → Spark Structured Streaming → Cassandra → Streamlit
+
+Model training (daily at 04:00 Warsaw in winter):
+HDFS ml_dataset → Spark ML GBT model v2 → versioned HDFS registry
+   → quality gate → active.json → next streaming micro-batch
 ```
 
 The simulator only prepares upstream observations; NiFi handles ingestion,
@@ -100,6 +116,8 @@ cp .env.example .env
 Set `NIFI_USERNAME`, `NIFI_PASSWORD` and `NIFI_SENSITIVE_PROPS_KEY` to
 non-placeholder values. The password and sensitive properties key must each
 have at least 12 characters. Set `WEATHER_API_TOKEN` to enable data acquisition.
+To enable Airflow scheduling, also set `AIRFLOW_DB_PASSWORD` and
+`AIRFLOW_JWT_SECRET` to two different random hex strings (`openssl rand -hex 32`).
 Do not commit `.env`.
 
 ## Start the project
@@ -135,14 +153,14 @@ Windows PowerShell alternatives:
 ### Container status
 
 ```bash
-# All main services, including optional simulator and scheduler
-docker compose --profile ingestion --profile scheduler ps -a
+# All main services, including optional simulator and Airflow
+docker compose --profile ingestion --profile scheduler --profile orchestration --profile serving --profile streaming --profile dashboard ps -a
 
 # Simulator status
 docker compose --profile ingestion ps -a simulator
 
-# Scheduler status
-docker compose --profile scheduler ps -a batch-scheduler
+# Airflow status
+docker compose --profile orchestration ps -a airflow-scheduler airflow-api-server airflow-dag-processor
 ```
 
 ### Live logs
@@ -151,14 +169,14 @@ docker compose --profile scheduler ps -a batch-scheduler
 # Follow the data simulator (API polling, buffering and sends to NiFi)
 docker compose --profile ingestion logs -f --tail=100 simulator
 
-# Follow the batch scheduler and successive Spark batch runs
-docker compose --profile scheduler logs -f --tail=100 batch-scheduler
+# Follow Airflow services (individual Spark task logs appear in the Airflow UI)
+docker compose --profile orchestration logs -f --tail=100 airflow-scheduler airflow-dag-processor
 
 # NiFi application logs
 docker compose logs -f --tail=100 nifi
 
 # Last 100 scheduler log lines, without live following
-docker compose --profile scheduler logs --tail=100 batch-scheduler
+docker compose --profile orchestration logs --tail=100 airflow-scheduler
 ```
 
 Use `Ctrl+C` to stop following logs; the containers keep running. The simulator
@@ -170,14 +188,14 @@ may not immediately produce GPS messages in NiFi, Kafka or HDFS.
 ```bash
 bash scripts/start-data.sh       # start simulator and NiFi GTFS acquisition
 bash scripts/stop-data.sh        # stop simulator and NiFi GTFS acquisition
-bash scripts/start-schedule.sh   # enable 15-minute batch scheduler
-bash scripts/stop-schedule.sh    # disable scheduler, keep core services running
+bash scripts/start-schedule.sh   # enable Airflow DAG every 15 minutes
+bash scripts/stop-schedule.sh    # disable Airflow, keep core services running
 ```
 
 ### Run batches manually
 
 ```bash
-bash scripts/run-scheduled.sh     # one full Raw → Cleaned → Enriched cycle
+bash scripts/run-scheduled.sh     # one full Raw → Cleaned → Enriched cycle (manual)
 bash scripts/clean-gtfs.sh        # process newly available GTFS archives
 bash scripts/clean-gtfs.sh --force # reprocess GTFS archives
 bash scripts/clean-batch.sh gps    # only GPS cleaning
@@ -208,6 +226,43 @@ exists in the GTFS timetable. Re-running a date range replaces exactly those
 while a cleaning cycle is rewriting partitions. Delay definition, target,
 leakage rules and every column are described in
 [docs/ml-dataset.md](docs/ml-dataset.md).
+
+### Online serving, training and historical dashboard
+
+After starting infrastructure and the normal batch, create Cassandra and
+start Kafka → Spark Streaming → Streamlit:
+
+```bash
+bash scripts/start-online.sh
+# http://localhost:8501
+```
+
+To train a model using real labelled data:
+
+```bash
+bash scripts/train-model.sh --mode real --activate
+# For a synthetic integration test only, use --mode mock --activate.
+# A mock model is clearly marked as such in every prediction.
+```
+
+Training builds a **new** model from scratch (not online fine-tuning). With less
+than 30 complete days it uses a chronological 80/20 split separated by 15 min;
+when 30 complete dates exist it uses the most recent 28 for training and 2 for
+validation. Samples of up to 100k are chosen deterministically after the split.
+A model is promoted only when it beats the zero-delay baseline and an independent
+holdout comparison with the active version when that comparison is valid. A
+failed quality gate saves an inactive model; an old model continues to serve.
+
+Airflow DAGs:
+
+- `ztm_spark_batch`: every 15 minutes (`spark_batch` → `ml_refresh`)
+- `ztm_model_retraining`: daily 03:00 UTC (04:00 Warsaw in winter), initially paused
+- `ztm_history_aggregation`: daily 04:30 UTC, initially paused
+
+Use `bash scripts/load-history.sh` for manual route history aggregation and
+`bash scripts/stop-online.sh` to stop only streaming/dashboard components.
+See [docs/online-serving.md](docs/online-serving.md) for checkpoint and
+Kafka data-loss behaviour.
 
 ### Tests
 
@@ -246,16 +301,18 @@ trips.show(20, truncate=False)
 
 - NiFi: <https://localhost:8443/nifi> (credentials from `.env`).
 - HDFS NameNode and file browser: <http://localhost:9870>.
+- Airflow (only with `--with-schedule`): <http://localhost:8080>.
+  See [docs/airflow.md](docs/airflow.md) for the generated admin password and setup.
 
 ### Stop the project
 
 ```bash
-# Stop acquisition and the recurring scheduler independently
+# Stop acquisition and Airflow scheduling independently
 bash scripts/stop-data.sh
 bash scripts/stop-schedule.sh
 
 # Stop all Compose services, preserving stored data volumes
-docker compose --profile ingestion --profile analytics --profile scheduler down --remove-orphans
+docker compose --profile ingestion --profile analytics --profile scheduler --profile orchestration down --remove-orphans
 ```
 
 Do not use `down -v` unless you intend to delete persistent NiFi, Kafka and
@@ -274,7 +331,9 @@ does not automatically replace a flow already imported into NiFi.
 /data/enriched/gtfs_trip_services/feed_version=<version>/
 /data/enriched/stop_visits/date=YYYY-MM-DD/   Delay at each stop visit (estimated from GPS)
 /data/enriched/ml_dataset/date=YYYY-MM-DD/    Features + 10-minute-ahead target per vehicle-minute
-/data/enriched/schedule_stops/service_date=YYYY-MM-DD/   Timetable lookup (stop, scheduled time) for streaming
+/data/enriched/schedule_stops_versions/service_date=YYYY-MM-DD/<version>/  Immutable GTFS reference
+/data/enriched/schedule_stops_active/YYYY-MM-DD.json                    Active version for service date
+/data/models/delay_prediction/versions/<version>/pipeline                Trained models
 /data/enriched/_ml_reports/                   JSON reports: counts and baselines per build
 /data/cleaned/_pipeline_state/          Batch state and processing markers
 ```
@@ -301,7 +360,7 @@ may come back up but no new data reaches HDFS. Check these in order:
    container that fails right at startup, so start it manually:
 
    ```bash
-   docker compose --profile ingestion --profile scheduler ps -a
+   docker compose --profile ingestion --profile scheduler --profile orchestration --profile serving --profile streaming --profile dashboard ps -a
    docker compose up -d nifi   # example for a container that did not start
    ```
 
@@ -335,16 +394,18 @@ may come back up but no new data reaches HDFS. Check these in order:
 
 ## Implementation status
 
-**Implemented:** source simulation, NiFi ingestion and GTFS download, Kafka
+**Implemented in code:** source simulation, NiFi ingestion and GTFS download, Kafka
 topics, HDFS Raw, Spark cleaning to Parquet, GTFS trip/service enrichment,
-the Docker batch scheduler, GPS-to-GTFS matching with estimated delays at stops,
-the ML dataset (motion, time, weather and air-quality features and the target),
-data-quality tooling and unit tests.
+Apache Airflow, GPS-to-GTFS matching with estimated delays at stops,
+the ML dataset, daily model training (v2), Spark Structured Streaming,
+Cassandra, Streamlit dashboard, historical route statistics, diagnostics and
+tests. Online components are optional and have not been validated end-to-end
+against live containers in this patch.
 
-**Planned:** historical statistics and the weather-sensitivity ranking, model
-training, Spark Structured Streaming and Cassandra storage. Streaming will
-consume live events from Kafka and GTFS reference data from HDFS, and will reuse
-the delay and feature definitions of `spark/ml`.
+**Still to validate at deployment:** actual stream-to-Cassandra performance,
+model v2 feature alignment, timed joins, HDFS pointer operations and runtime
+behaviour with the available 4-hour history. The weather-sensitivity ranking
+is not implemented.
 
 ## Repository structure
 
@@ -356,7 +417,7 @@ nifi/flows/              Exported NiFi ingestion and GTFS flow
 spark/batch/             Raw → Cleaned and batch orchestration
 spark/downstream/        Cleaned → Enriched reference data
 spark/ml/                Delay estimation, features and ML dataset (Cleaned → Enriched)
-spark/streaming/         Planned streaming implementation
+spark/streaming/         Streaming implementation and online ML features
 scripts/                 Bootstrap, pipeline jobs and service controls
 scripts/analysis/        Read-only data checks and diagnostics
 tests/                   Unit and integration tests on a synthetic city

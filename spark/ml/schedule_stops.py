@@ -2,7 +2,8 @@
 
 WHAT IT BUILDS
 --------------
-/data/enriched/schedule_stops/service_date=YYYY-MM-DD/   (Snappy Parquet)
+/data/enriched/schedule_stops_versions/service_date=YYYY-MM-DD/<version>/
+/data/enriched/schedule_stops_active/YYYY-MM-DD.json (pointer to immutable version)
 
 One row per (service date, trip, stop): where the trip stops and when it should be
 there. A streaming job loads the partitions it needs once (for example at start-up and
@@ -41,6 +42,7 @@ import argparse
 import json
 import logging
 import os
+import uuid
 from datetime import date, timedelta
 
 from pyspark import StorageLevel
@@ -56,11 +58,13 @@ from ml_common import (
     grid_x,
     grid_y,
     service_day_start_epoch,
+    read_text, atomic_write_text,
 )
 
 LOG = logging.getLogger("ztm-ml")
 
-OUTPUT = "/data/enriched/schedule_stops"
+OUTPUT = "/data/enriched/schedule_stops_versions"
+ACTIVE = "/data/enriched/schedule_stops_active"
 TRIP_SERVICES = "/data/enriched/gtfs_trip_services"
 
 COLUMNS = [
@@ -86,17 +90,22 @@ def schedule_dates(today: str, behind: int = 1, ahead: int = 1) -> list[str]:
     return [(d + timedelta(days=i)).isoformat() for i in range(-behind, ahead + 1)]
 
 
+def active_schedule(spark: SparkSession, base: str, day: str) -> dict | None:
+    """Pointer for a service date; old published Parquet is never overwritten."""
+    raw = read_text(spark, f"{base}{ACTIVE}/{day}.json")
+    if raw is None:
+        return None
+    data = json.loads(raw)
+    if not data.get("path") or not data.get("feed_version"):
+        raise ValueError(f"Invalid schedule pointer for {day}")
+    return data
+
+
 def stored_feed_version(spark: SparkSession, base: str, day: str) -> str | None:
-    """feed_version already stored for `day`, or None (missing, empty or mixed)."""
-    path = f"{base}{OUTPUT}/service_date={day}"
-    if not exists(spark, path):
+    pointer = active_schedule(spark, base, day)
+    if pointer is None or not exists(spark, pointer["path"]):
         return None
-    try:
-        rows = spark.read.parquet(path).select("feed_version").distinct().collect()
-    except Exception as exc:  # half-written folder: rebuild it
-        LOG.warning("Cannot read %s (%s); it will be rebuilt", path, str(exc).splitlines()[0])
-        return None
-    return rows[0]["feed_version"] if len(rows) == 1 else None
+    return pointer["feed_version"]
 
 
 def _feed_table(spark: SparkSession, base: str, table: str, version: str) -> DataFrame:
@@ -149,7 +158,7 @@ def build_schedule_stops(
 
     status: built | unchanged | no-feed | empty | no-trip-services
     `spark` must be a session on which configure_session() was called (dynamic partition
-    overwrite); otherwise overwriting one date would delete every other date.
+    overwrite); required for compatibility with other ML stage writes.
     """
     base = base.rstrip("/")
     if spark.conf.get("spark.sql.sources.partitionOverwriteMode", "static") != "dynamic":
@@ -180,8 +189,12 @@ def build_schedule_stops(
                 LOG.warning("schedule_stops for %s (%s) has no rows; not written", day, version)
                 result[day] = {"status": "empty", "feed_version": version}
                 continue
-            (frame.coalesce(4).write.mode("overwrite").partitionBy("service_date")
-             .parquet(f"{base}{OUTPUT}"))
+            location = f"{base}{OUTPUT}/service_date={day}/{uuid.uuid4().hex}"
+            # No existing active files are touched until the new version is complete.
+            frame.coalesce(4).write.mode("error").parquet(location)
+            metadata = {"service_date": day, "feed_version": version,
+                        "path": location, "rows": rows}
+            atomic_write_text(spark, f"{base}{ACTIVE}/{day}.json", json.dumps(metadata))
             LOG.info("schedule_stops %s: %d rows from feed %s", day, rows, version)
             result[day] = {"status": "built", "feed_version": version, "rows": rows}
         finally:

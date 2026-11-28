@@ -37,8 +37,8 @@ no GPS data or no matching GTFS feed) is reported as an error in the printed per
 does not stop the other days.
 
 Re-running a date range replaces exactly those `date=` partitions (idempotent). All scripts take the
-same lock as the 15-minute cleaning scheduler, so they never read partitions while cleaning rewrites
-them: if cleaning is running, the job waits (up to 45 min); if the job is running, the scheduler skips
+same lock as Airflow's 15-minute cleaning job, so they never read partitions while cleaning rewrites
+them: if cleaning is running, the job waits (up to 45 min); if the job is running, the Airflow job fails and can retry
 that cycle and catches up on the next one.
 
 ## Timetable lookup `schedule_stops` (for Spark Structured Streaming)
@@ -143,7 +143,7 @@ the change of delay since the vehicle's previous visit.
 * Command line: `docker compose exec -T namenode hdfs dfs -ls -R /data/enriched`.
 * Sizes: `docker compose exec -T namenode hdfs dfs -du -s -h /data/enriched/*`.
 * Last ML build: `docker compose exec -T namenode hdfs dfs -cat /data/enriched/_ml_reports/last_stage_run.json`.
-* Scheduler log lines of this stage: `docker compose logs --since 1h batch-scheduler | grep "Stage 3"`.
+* Stage 3 log lines: select the latest `spark_batch` task in the Airflow UI (http://localhost:8080).
 * Parquet files are binary; use Spark (the scripts above) to read them.
 
 ## Tests
@@ -185,3 +185,21 @@ at `25:00:00`.
 | 27 | `schedule_stops`: new feed | a newer feed covers the same date | partition replaced by the new feed's rows |
 | 28 | `schedule_stops`: no `gtfs_trip_services` | empty lake | status `no-trip-services`, no error |
 | 29 | `schedule_stops`: safety guard | session with static overwrite mode | refuses to run (`RuntimeError`) |
+## Model v2 and online contract
+
+`model_contract.py` contains the single shared numeric feature list used in
+training and live inference: position/time; GTFS route, direction and progress;
+recent speed and stop-delay context; temperature, road temperature, humidity,
+wind direction/speed, precipitation; PM10, PM2.5 and NO2 with station distances
+and missingness indicators. The label `target_delay_s`, `has_target` and the
+future target horizon are **never** model inputs.
+
+The training set keeps full-rate raw GPS while determining stop visits and then
+samples one ML row per minute, whereas online context reuses available recent
+GPS (default 20 minutes) and the same stop-visit detector. Differences may
+arise at micro-batch boundaries, because previously observed events are the only
+ones available online. Missing history has an explicit `last_delay_known`
+feature. Weather/air joins still use the selected station and minute rule; if
+the environmental Kafka stream has not been committed to Cassandra yet, the
+model receives missing-value indicators and the prediction is labelled
+`trained_partial`.

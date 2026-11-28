@@ -22,7 +22,7 @@ if ((Get-ZtmSecret 'NIFI_PASSWORD').Length -lt 12 -or (Get-ZtmSecret 'NIFI_SENSI
 if ($WithData) { $null = Assert-ZtmSecret 'WEATHER_API_TOKEN' }
 
 Write-Host '[1/7] Starting HDFS, Kafka and NiFi...'
-Invoke-ZtmCompose @('up', '-d', '--build', '--remove-orphans')
+Invoke-ZtmCompose @('up', '-d', '--build')
 
 Write-Host '[2/7] Preparing Kafka topics...'
 for ($i = 0; $i -lt 45; $i++) {
@@ -73,10 +73,10 @@ if ($WithData) {
 Write-Host '[6/7] Running one incremental batch...'
 Invoke-ZtmCompose @('--profile','analytics','run','--rm','--no-deps','batch-runner')
 
-Write-Host '[7/7] Configuring optional in-Docker scheduler...'
+Write-Host '[7/7] Configuring optional Apache Airflow scheduler...'
 if ($WithSchedule) {
-    Invoke-ZtmCompose @('--profile','analytics','--profile','scheduler','up','-d','--no-deps','batch-scheduler')
+    & (Join-Path $PSScriptRoot 'start-schedule.ps1')
 } else {
-    Invoke-ZtmCompose @('--profile','analytics','--profile','scheduler','stop','batch-scheduler')
+    & (Join-Path $PSScriptRoot 'stop-schedule.ps1')
 }
-Write-Host 'Bootstrap completed. NiFi: https://localhost:8443/nifi; HDFS: http://localhost:9870.'
+Write-Host 'Bootstrap completed. NiFi: https://localhost:8443/nifi; HDFS: http://localhost:9870; Airflow: http://localhost:8080.'
