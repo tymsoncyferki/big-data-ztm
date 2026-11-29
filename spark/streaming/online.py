@@ -35,7 +35,7 @@ KAFKA = os.getenv("KAFKA_BOOTSTRAP", "kafka:19092")
 SHARDS = int(os.getenv("STREAM_SHARDS", "8"))
 TRIGGER = os.getenv("STREAM_TRIGGER", "30 seconds")
 STARTING_OFFSETS = os.getenv("STREAM_STARTING_OFFSETS", "earliest")
-MAX_OFFSETS_PER_TRIGGER = int(os.getenv("STREAM_MAX_OFFSETS_PER_TRIGGER", "500"))
+MAX_OFFSETS_PER_TRIGGER = int(os.getenv("STREAM_MAX_OFFSETS_PER_TRIGGER", "1200"))
 WITH_SCHEDULE = os.getenv("ENABLE_SCHEDULE_LOOKUP", "true").lower() == "true"
 # Opt-in, single-driver cache. Cassandra is still used for cold start and fallback.
 HISTORY_CACHE_ENABLED = os.getenv("ONLINE_HISTORY_CACHE", "false").lower() == "true"
