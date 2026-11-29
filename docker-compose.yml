@@ -307,13 +307,13 @@ services:
     environment:
       CASSANDRA_CLUSTER_NAME: ztm-local
       CASSANDRA_DC: datacenter1
-      MAX_HEAP_SIZE: 1024M
-      HEAP_NEWSIZE: 256M
+      MAX_HEAP_SIZE: "${CASSANDRA_HEAP:-1024M}"
+      HEAP_NEWSIZE: "${CASSANDRA_HEAP_NEW:-256M}"
     ports:
       - "127.0.0.1:9042:9042"
     volumes:
       - cassandra_data:/var/lib/cassandra
-    mem_limit: 3g
+    mem_limit: "${CASSANDRA_MEM_LIMIT:-3g}"
     healthcheck:
       test: ["CMD-SHELL", "cqlsh 127.0.0.1 9042 -e 'DESCRIBE KEYSPACES' >/dev/null 2>&1"]
       interval: 20s
