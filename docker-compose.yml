@@ -18,6 +18,8 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
     AIRFLOW__CORE__PARALLELISM: "2"
     AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
+    # Fewer API server workers (default 4) to fit in mem_limit.
+    AIRFLOW__API__WORKERS: "2"
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin"
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg://airflow:${AIRFLOW_DB_PASSWORD:-change_this_before_enabling_airflow}@airflow-postgres:5432/airflow"
@@ -30,6 +32,7 @@ x-airflow-common: &airflow-common
   volumes: &airflow-volumes
     - airflow_home:/opt/airflow
     - ./airflow/dags:/opt/airflow/dags:ro
+  mem_limit: 1g
   restart: unless-stopped
 
 services:
@@ -230,6 +233,7 @@ services:
       POSTGRES_DB: airflow
     volumes:
       - airflow_postgres_data:/var/lib/postgresql/data
+    mem_limit: 512m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
       interval: 10s
