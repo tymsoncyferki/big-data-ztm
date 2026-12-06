@@ -297,7 +297,9 @@ def gps_sink(batch: DataFrame, batch_id: int) -> None:
         days = [r["service_date"] for r in dedup.select("service_date").distinct().collect()]
         schedule = schedule_for(batch.sparkSession, days)
         if schedule is not None:
-            schedule = on_disk(schedule)
+            # keep only the trips from this microbatch, not the whole timetable of the day
+            active_trips = dedup.select("service_date", "trip_id").distinct()
+            schedule = on_disk(schedule.join(F.broadcast(active_trips), ["service_date", "trip_id"], "left_semi"))
         enriched_gps = on_disk(enrich_gps(dedup, schedule))
         enriched_gps.count()  # Materialize GTFS lookup before history/ML joins.
         LOG.info("GPS microbatch %s GTFS ready (%.1fs)", batch_id, time.monotonic() - t0)
