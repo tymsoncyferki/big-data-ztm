@@ -38,7 +38,7 @@ Future online path: Kafka -> Spark Structured Streaming
 ```
 
 **No SQL catalog:** the Spark jobs read/write Parquet directly via HDFS paths.
-The optional Docker scheduler repeats the entire batch cycle every 15 minutes.
+The optional Apache Airflow DAG repeats the entire batch cycle every 15 minutes.
 Bootstrap runs one complete cycle whether the scheduler is enabled or not.
 
 ## 2. Upstream Data Sources [IMPLEMENTED]
@@ -47,7 +47,7 @@ The table below lists the external data sources configured for the pipeline. GPS
 
 | Dataset | Upstream source (configured URL) | Response and access | Acquisition in this project |
 |---|---|---|---|
-| Vehicle GPS | [MKuranowski-hosted Warsaw vehicle positions](https://mkuran.pl/gtfs/warsaw/positions.json) | HTTP `GET`, JSON snapshot with `time` and `positions[]`; no API token is configured for this request | Python polls every **10 s**, buffers each received snapshot for **15 min**, then forwards the original snapshot to NiFi |
+| Vehicle GPS | [MKuranowski-hosted Warsaw vehicle positions](https://mkuran.pl/gtfs/warsaw/positions.json) | HTTP `GET`, JSON snapshot with `time` and `positions[]`; no API token is configured for this request | Python polls every **20 s**, buffers each received snapshot for **15 min**, then forwards the original snapshot to NiFi |
 | Weather | [Warsaw City Open Data — `get_zom_pogoda`](https://dane.um.warszawa.pl/api/action/get_zom_pogoda) | HTTP `POST`, JSON array of station readings; request header `Authorization: <WEATHER_API_TOKEN>` | Python polls every **60 s** and emits simulated station snapshots every **30 s** for the target time 15 min earlier |
 | Air quality | [Warsaw City Open Data — `get_bopipk_monitoring_jakosci_powietrza`](https://dane.um.warszawa.pl/api/action/get_bopipk_monitoring_jakosci_powietrza) | HTTP `POST`, JSON array of stations with nested `data[]`; same authorization header as weather | Python polls every **60 s**, retains stations whose `address.city` equals `Warszawa` after trimming/case folding, and emits simulated snapshots every **30 s** for the target time 15 min earlier |
 | Static GTFS schedules | [Warsaw GTFS ZIP hosted by Mikołaj Kuranowski](https://mkuran.pl/gtfs/warsaw.zip) | HTTP download of a ZIP containing GTFS `.txt` (CSV) files; no API token is configured | NiFi downloads once on first `--with-data` startup **if no nonempty archived ZIP exists**, then uses a daily **03:00 Europe/Warsaw** trigger |
@@ -63,11 +63,11 @@ Service dates used by the enrichment stage come from `calendar_dates.txt`.
 
 | Stream | Method / URL inside the Docker network | Request structure | Emission frequency |
 |---|---|---|---|
-| GPS | `POST http://nifi:8081/gps` | `{"time": ..., "positions": [...]}` | Every 10 seconds, after a 15-minute buffer from snapshot receipt |
+| GPS | `POST http://nifi:8081/gps` | `{"time": ..., "positions": [...]}` | Every 20 seconds, after a 15-minute buffer from snapshot receipt |
 | Weather | `POST http://nifi:8082/weather` | `{"stations": [...]}` | Every 30 seconds, for the target time 15 minutes earlier |
 | Air quality | `POST http://nifi:8083/air-quality` | `{"stations": [...]}`, each station containing `data: [...]` | Every 30 seconds, for the target time 15 minutes earlier |
 
-Python polls GPS every 10 seconds and weather and air quality every 60 seconds. Environmental measurements are interpolated when observations are available on both sides of the target time. Otherwise, the latest available earlier value is used. The simulator does not generate measurements for times preceding the first known observation. The simulator is optional. The `--with-data` / `-WithData` choice controls **source acquisition** (simulator and NiFi GTFS downloads), not the Spark cleaning contract. Disabling acquisition stops new simulator input and the GTFS daily trigger without deleting archived files; an explicitly started batch can still process already archived data.
+Python polls GPS every 20 seconds and weather and air quality every 60 seconds. Environmental measurements are interpolated when observations are available on both sides of the target time. Otherwise, the latest available earlier value is used. The simulator does not generate measurements for times preceding the first known observation. The simulator is optional. The `--with-data` / `-WithData` choice controls **source acquisition** (simulator and NiFi GTFS downloads), not the Spark cleaning contract. Disabling acquisition stops new simulator input and the GTFS daily trigger without deleting archived files; an explicitly started batch can still process already archived data.
 
 ## 4. Apache Kafka Topics [IMPLEMENTED]
 
@@ -545,7 +545,7 @@ Raw/Cleaned/Enriched architectural stages.
 ### 10.1 Stage 1: Raw -> Cleaned [IMPLEMENTED]
 
 Entry point: `spark/batch/run_pipeline.py`, normally invoked by the
-containerized scheduler via `scripts/run-scheduled.sh` or during bootstrap.
+Airflow DockerOperator or manually via `scripts/run-scheduled.sh` or during bootstrap.
 
 - Scan HDFS Raw for new immutable GPS/weather/air-quality JSON snapshots.
 - Flatten, type, normalize and deduplicate the incoming observations. Merge
@@ -584,8 +584,8 @@ training and prediction are planned for future stages.
   optional 15-minute scheduler are disabled.
 - `--with-data` enables the Python simulator and NiFi's GTFS ZIP download;
   first use requests an immediate download if no ZIP has been archived.
-- `--with-schedule` runs the same two-stage cycle every 15 minutes in a
-  Docker scheduler container. A shared file lock avoids overlapping runs.
+- `--with-schedule` lets Apache Airflow trigger the batch cycle every 15 minutes.
+  DockerOperator uses the existing Spark image and a shared lock avoids overlapping runs.
 - `clean-batch.sh gps`, `clean-gtfs.sh` and `run-batch.ps1 -Dataset ...` are
   intentionally narrower, explicit maintenance commands, not the normal cycle.
 - Spark reads Parquet from HDFS directly; there is no SQL service or manual
@@ -605,3 +605,18 @@ training and prediction are planned for future stages.
   independently of the data without an explicit rebuild plan.
 - NiFi performs schema validation and routes ingestion errors. Spark performs
   data cleaning and type conversion.
+
+## Model serving v2 — additional contract
+
+- `cassandra/schema.cql`: `gps_by_hour`, `weather_by_hour`, `air_by_hour`,
+  `route_daily_delays`; hour-based keys with shards and a 48-hour TTL for raw
+  observations; `gps_by_hour.route_type` supports reconstructing GPS history.
+- `spark/ml/model_contract.py`: shared list of numeric v2 feature columns.
+  `target_delay_s`, `has_target`, and future labels are excluded from the feature vector.
+- `spark/streaming/online_features.py`: online feature sources include data already
+  stored in Cassandra and the versioned GTFS timetable. Previous GPS observations
+  are read over `ONLINE_HISTORY_MINUTES` (20 by default).
+- `schedule_stops` and `active.json` are published by writing a temporary file
+  and using HDFS `FileContext.rename(..., OVERWRITE)`.
+- Kafka starts from `earliest` only when no checkpoint exists; missing-offset
+  errors are reported explicitly.

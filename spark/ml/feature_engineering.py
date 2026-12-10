@@ -142,6 +142,54 @@ def attach_visit_context(
     )
 
 
+def attach_past_visit_context(
+    pings: DataFrame, visits: DataFrame, confirm_lag_s: int
+) -> DataFrame:
+    """Past-only online delay features; no future target window or labels.
+
+    The confirmed visit must precede a GPS ping by ``confirm_lag_s`` seconds,
+    exactly as in ``attach_visit_context`` used for offline training.
+    """
+    marker = visits.select(
+        *TRIP_KEY,
+        F.col("visit_epoch").alias("event_epoch"),
+        F.col("stop_sequence").alias("v_seq"),
+        F.col("delay_s").alias("v_delay"),
+        F.col("delay_change_s").alias("v_change"),
+    )
+    joined = pings.join(marker, [*TRIP_KEY, "event_epoch"], "left").withColumn(
+        "_visit",
+        F.when(
+            F.col("v_seq").isNotNull(),
+            F.struct(
+                F.col("event_epoch").alias("t"),
+                F.col("v_delay").alias("delay_s"),
+                F.col("v_change").alias("change_s"),
+                F.col("v_seq").alias("seq"),
+            ),
+        ),
+    )
+    ordered = Window.partitionBy(*TRIP_KEY).orderBy("event_epoch")
+    past = F.last("_visit", ignorenulls=True).over(
+        ordered.rangeBetween(Window.unboundedPreceding, -confirm_lag_s)
+    )
+    return (
+        joined.withColumn("_last", past)
+        .withColumn("last_delay_s", F.col("_last.delay_s"))
+        .withColumn("last_delay_age_s", F.col("event_epoch") - F.col("_last.t"))
+        .withColumn("delay_change_s", F.col("_last.change_s"))
+        .withColumn("last_stop_sequence", F.col("_last.seq"))
+        .withColumn(
+            "trip_progress",
+            F.when(
+                F.col("trip_last_sequence") > 0,
+                F.col("last_stop_sequence") / F.col("trip_last_sequence"),
+            ),
+        )
+        .drop("_visit", "_last", "v_seq", "v_delay", "v_change")
+    )
+
+
 def downsample(pings: DataFrame, interval_s: int) -> DataFrame:
     """Keep the first ping of every `interval_s` window per vehicle trip."""
     if interval_s <= 1:
@@ -208,25 +256,27 @@ def _lookup_grid(spark: SparkSession) -> DataFrame:
 
 
 def nearest_station_lookup(
-    spark: SparkSession, stations: DataFrame, id_column: str, dist_column: str
+    spark: SparkSession, stations: DataFrame, id_column: str, dist_column: str,
+    cells: DataFrame | None = None,
 ) -> DataFrame:
-    """For every lookup cell, the nearest station and its distance.
+    """Nearest station to the center of each *used* spatial cell.
 
-    stations: station_id, s_lat, s_lon. Output columns: lk_y, lk_x, <id_column>,
-    <dist_column>.
+    Evaluating the entire city-wide grid in each streaming micro-batch would
+    require millions of unnecessary station/cell comparisons.
     """
-    paired = _lookup_grid(spark).crossJoin(F.broadcast(stations)).withColumn(
+    if cells is None:
+        grid = _lookup_grid(spark)
+    else:
+        grid = (cells.select("lk_y", "lk_x").distinct()
+                .withColumn("cell_lat", (F.col("lk_y") + 0.5) * LOOKUP_CELL_DEG)
+                .withColumn("cell_lon", (F.col("lk_x") + 0.5) * LOOKUP_CELL_DEG))
+    paired = grid.crossJoin(F.broadcast(stations)).withColumn(
         "d", haversine_m(F.col("cell_lat"), F.col("cell_lon"), F.col("s_lat"), F.col("s_lon"))
     )
-    return (
-        paired.groupBy("lk_y", "lk_x")
-        .agg(F.min(F.struct("d", "station_id")).alias("best"))
-        .select(
-            "lk_y", "lk_x",
-            F.col("best.station_id").alias(id_column),
-            F.col("best.d").alias(dist_column),
-        )
-    )
+    return (paired.groupBy("lk_y", "lk_x")
+            .agg(F.min(F.struct("d", "station_id")).alias("best"))
+            .select("lk_y", "lk_x", F.col("best.station_id").alias(id_column),
+                    F.col("best.d").alias(dist_column)))
 
 
 def sanitize_weather(weather: DataFrame) -> DataFrame:
@@ -241,7 +291,10 @@ def sanitize_weather(weather: DataFrame) -> DataFrame:
     return out
 
 
-def join_weather(spark: SparkSession, pings: DataFrame, weather: DataFrame) -> DataFrame:
+def join_weather(
+    spark: SparkSession, pings: DataFrame, weather: DataFrame,
+    *, lookup_cells: DataFrame | None = None,
+) -> DataFrame:
     """Attach weather of the nearest station for the minute of each ping.
 
     `pings` must already carry lk_y, lk_x, minute (see add_lookup_keys).
@@ -251,7 +304,8 @@ def join_weather(spark: SparkSession, pings: DataFrame, weather: DataFrame) -> D
         F.avg("lat").alias("s_lat"), F.avg("lon").alias("s_lon")
     )
     nearest = nearest_station_lookup(
-        spark, stations, "weather_station_id", "weather_station_dist_m"
+        spark, stations, "weather_station_id", "weather_station_dist_m",
+        lookup_cells if lookup_cells is not None else pings,
     )
     # First observation inside each minute: never later than the ping itself
     # when the source is sampled on a 30 s grid.
@@ -281,7 +335,8 @@ def join_weather(spark: SparkSession, pings: DataFrame, weather: DataFrame) -> D
 
 
 def join_air(
-    spark: SparkSession, pings: DataFrame, air: DataFrame, params: tuple[str, ...] | list[str]
+    spark: SparkSession, pings: DataFrame, air: DataFrame, params: tuple[str, ...] | list[str],
+    *, lookup_cells: DataFrame | None = None,
 ) -> DataFrame:
     """For each pollutant: value from the nearest station that measures it."""
     out = pings
@@ -303,7 +358,8 @@ def join_air(
             F.avg("lat").alias("s_lat"), F.avg("lon").alias("s_lon")
         )
         nearest = nearest_station_lookup(
-            spark, stations, f"{name}_station_id", f"{name}_dist_m"
+            spark, stations, f"{name}_station_id", f"{name}_dist_m",
+            lookup_cells if lookup_cells is not None else out,
         )
         minutes = (
             rows.withColumn("minute", F.floor(F.col("event_epoch") / 60).cast("long") * 60)

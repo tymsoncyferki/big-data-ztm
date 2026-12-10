@@ -18,7 +18,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from build_ml_dataset import BuildConfig, build
-from ml_common import HDFS, _fs, configure_session, write_text
+from ml_common import HDFS, _fs, configure_session, write_text, list_partition_values
 from schedule_stops import refresh_schedule_stops
 
 LOG = logging.getLogger("ztm-ml")
@@ -33,13 +33,10 @@ def _minutes_since_last_run(spark, base: str) -> float | None:
 
 
 def _refresh_schedule(spark, base: str, today: str | None) -> None:
-    """Daily timetable lookup for streaming. Independent of the ML throttle; never raises."""
-    try:
-        session = configure_session(spark.newSession())
-        result = refresh_schedule_stops(session, base, today)
-        LOG.info("Stage 3: schedule_stops %s", {d: r["status"] for d, r in result.items()})
-    except Exception:
-        LOG.exception("Stage 3: schedule_stops failed; the ML dataset is not affected")
+    """Refresh timetable; genuine exceptions must reach Airflow."""
+    session = configure_session(spark.newSession())
+    result = refresh_schedule_stops(session, base, today)
+    LOG.info("Stage 3: schedule_stops %s", {d: r["status"] for d, r in result.items()})
 
 
 def run_ml_stage(spark, base: str = HDFS, today: str | None = None) -> str:
@@ -61,16 +58,20 @@ def run_ml_stage(spark, base: str = HDFS, today: str | None = None) -> str:
     LOG.info("Stage 3: building ML dataset for %s..%s", start, end)
     # A separate session: same cluster/application, but its own SQL settings.
     ml = configure_session(spark.newSession())
+    available = set(list_partition_values(ml, f"{base}/data/cleaned/gps_observations", "date"))
     built = {}
     day = start
     # One day at a time, so the job fits in the container memory limit
     while day <= end:
-        cfg = BuildConfig(base=base, start_date=day.isoformat(), end_date=day.isoformat())
-        try:
-            stats = build(ml, cfg)
+        if day.isoformat() in available:
+            cfg = BuildConfig(base=base, start_date=day.isoformat(), end_date=day.isoformat())
+            try:
+                stats = build(ml, cfg)
+            except SystemExit as exc:
+                raise RuntimeError(f"Stage 3 failed for {day}: {exc}") from exc
             built[day.isoformat()] = stats.get("ml_dataset", {}).get("rows")
-        except SystemExit as exc:  # build() uses SystemExit for "nothing to do yet"
-            LOG.warning("Stage 3: ML dataset not built for %s: %s", day, exc)
+        else:
+            LOG.info("Stage 3: no GPS partition for %s; skipped", day)
         day += timedelta(days=1)
 
     if not built:

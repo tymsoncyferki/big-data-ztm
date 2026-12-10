@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare persistent HDFS state folders shared by Spark and the Docker batch scheduler.
+# Prepare persistent HDFS state folders shared by Spark and the scheduled Spark batch jobs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compose=(docker compose -f docker-compose.yml)

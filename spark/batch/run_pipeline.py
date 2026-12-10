@@ -77,7 +77,8 @@ def main():
     parser.add_argument("--dataset", choices=["all", "gps", "weather", "air_quality", "gtfs"], default="all")
     parser.add_argument("--archive")
     parser.add_argument("--force", action="store_true")
-    parser.add_argument("--skip-ml", action="store_true", help="do not refresh the ML dataset")
+    parser.add_argument("--skip-ml", action="store_true", help="run only cleaning and GTFS enrichment")
+    parser.add_argument("--ml-only", action="store_true", help="run Stage 3 alone")
     args = parser.parse_args()
     spark = (SparkSession.builder.appName("big-data-ztm-batch-pipeline")
              .master("local[2]")
@@ -89,21 +90,19 @@ def main():
              .getOrCreate())
     spark.sparkContext.setLogLevel("WARN")
     try:
-        if args.dataset != "gtfs":
+        if args.ml_only and (args.dataset != "all" or args.skip_ml or args.archive or args.force):
+            parser.error("--ml-only cannot be combined with other dataset options")
+        if not args.ml_only and args.dataset != "gtfs":
             for name in (TRANSFORMS if args.dataset == "all" else [args.dataset]):
                 run_dataset(spark, name)
-        if args.dataset in ("all", "gtfs"):
+        if not args.ml_only and args.dataset in ("all", "gtfs"):
             run_gtfs(spark, args.archive, args.force)
             # Mandatory second stage of the normal full batch cycle.
             enrich_gtfs(spark, force=args.force)
-        if args.dataset == "all" and not args.skip_ml:                                  
-            # Final stage: ML dataset. It must never fail the cleaning cycle above.
+        if (args.dataset == "all" and not args.skip_ml) or args.ml_only:
             sys.path.append(str(LocalPath(__file__).resolve().parents[1] / "ml"))
-            try:
-                from ml_stage import run_ml_stage
-                run_ml_stage(spark) 
-            except Exception:   
-                LOG.exception("ML dataset stage failed; cleaned data is not affected")
+            from ml_stage import run_ml_stage
+            LOG.info("Stage 3 status: %s", run_ml_stage(spark))
     finally:
         spark.stop()
 
