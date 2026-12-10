@@ -40,7 +40,9 @@ dist/
 
 
 /local
+# CLAUDE.md is ignored so each of us can have his own rules for working with AI
 CLAUDE.md
+!/docs/ai-logs/*/CLAUDE.md
 *:Zone.Identifier
 commands.md
 check_gps_refresh.py

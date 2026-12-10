@@ -1,0 +1,2 @@
+- nie korzystamy z KDB
+- ai ma zakaz commitowania, tylko użytkownik może to robić
