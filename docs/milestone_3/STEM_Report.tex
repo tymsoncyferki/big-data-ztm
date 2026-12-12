@@ -33,6 +33,11 @@
 \usepackage{amssymb}
 \usepackage{multirow}
 \usepackage{tikz}
+\usepackage{xcolor}
+\graphicspath{{./}{../milestone_2/}}
+
+% marker for parts that are not written yet, remove before submitting
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{TODO:} #1}}
 \usetikzlibrary{shapes.geometric, arrows.meta}
 
 % stick figure actor for use case diagrams: #1 = node name, #2 = position, #3 = label
@@ -49,7 +54,7 @@
 }
 
 \title{
-    \textbf{Big Data Solution for Warsaw Public Transit delay prediction - Milestone 2 report} \\[0.5cm]
+    \textbf{Big Data Solution for Warsaw Public Transit delay prediction - Milestone 3 report} \\[0.5cm]
     \large Big Data Analytics
 }
 \author{Emil Łasocha \and Michał Szewczak \and Sebastian Trojan \and Tymoteusz Urban}
@@ -60,22 +65,15 @@
 \maketitle
 % \newpage
 
-\section{Updates to PM1 Report}
+\section{Updates to PM2 Report}
 
-The main business and technical assumptions presented in PM1 remain unchanged. However, three modifications were introduced during implementation:
+The main business assumptions from PM2 did not change. The changes below are mostly technical and were made while implementing the analytical module and the online part of the system.
 
-\subsection{Data Sources}
-\label{sec:updates-data-sources}
+\subsection{Airflow instead of a Python scheduler}
 
-GPS and GTFS data sources were changed from the Warsaw Open Data API to mkuran.pl. Weather and air quality data are still taken from the Warsaw Open Data API. Unlike the original API, mkuran.pl provides \texttt{trip\_id} and \texttt{service\_date} alongside GPS observations, as well as ready-to-use GTFS files. This simplifies matching vehicle positions to scheduled trips and calculating delays, as identifying the correct trip for each vehicle independently would require a complex matching process based on location, time, and timetable data.
+In PM2 the batch pipeline was started every 15 minutes by a simple Python loop. We have replaced it with Apache Airflow (DAG \texttt{ztm\_spark\_batch}). 
+It is a proper big data solution that gives us retries after failures, a history of runs and a web UI.
 
-\subsection{Removal of Hive Metastore}
-
-Hive Metastore was removed from the architecture, as Apache Spark can directly read and process Parquet files stored in HDFS. This simplifies the infrastructure and eliminates the need to maintain an additional service.
-
-\subsection{Simulation Buffering}
-
-The buffering period was increased from 10 to 15 minutes. Analysis of the weather and air quality APIs showed that although measurements have timestamps at 10-minute intervals, new data is not published simultaneously for all stations. Update delays vary between stations, and new measurements are not always available every 10 minutes. The longer buffer increases the likelihood that the necessary measurements will be available for proper synchronisation and interpolation before the simulated data is published.
 \section{Description}
 
 The goal of the project is to build a system that shows current delays in Warsaw's public transport, how they will change in the near future, and how these delays depend on weather and air conditions. The system will collect live positions of buses and trams, timetables, weather data and air quality data published by the city. By comparing the real position of a vehicle with its timetable we can calculate its delay. Then this information is combined with current weather and used both for live monitoring and for training a machine learning model that predicts delays.
@@ -616,6 +614,13 @@ Rows from the last minutes cannot have a target yet, so they have has\_target se
 missing pings) also have no target and are not used for training. Movement, weather and air quality values can be empty, the
 \texttt{*\_missing} flags are kept as features.
 
+\section{Exploratory Data Analysis}
+\label{sec:eda}
+
+\todo{results from notebooks/eda\_batch.ipynb on stop\_visits (15.11-11.12): data quality and gaps, delay distribution, delay by hour and weekday, buses vs trams, routes, stops, delay along the trip, size of possible aggregates, conclusions}
+
+\todo{EDA of ml\_dataset (Emil): features vs target, weather and air quality}
+
 \section{Data Acquisition and Transformation}
 \label{sec:data-acquisition-transformation}
 
@@ -659,10 +664,18 @@ HDFS stores the received snapshots in their original JSON format, organised by s
 
 The streaming branch publishes individual JSON records to the Kafka topics \texttt{gps}, \texttt{weather} and \texttt{air\_quality}. HDFS Raw and Kafka are therefore two outputs of the same ingestion process. HDFS supplies historical batch processing, while Kafka supplies the planned continuous processing path.
 
+\section{Data Preprocessing}
+\label{sec:preprocessing}
+
+\todo{final description of the preprocessing: cleaning (Raw to Cleaned), stop visits and delays, ml\_dataset features, handling missing values, filtering and aggregation, feature selection (FEATURE\_VERSION 2), same functions used in batch and stream. Mention changes compared to PM2}
+
 \section{System Architecture}
 \label{sec:system-architecture}
 
-The solution uses open-source technologies deployed with Docker Compose. It follows the Lambda Architecture, with a batch path for archived data and a speed path for incoming events. Both paths are designed to provide results through a common serving layer. Figure~\ref{fig:ztm-lambda-architecture} presents the components and the main data flows, including both implemented and planned parts.
+The solution uses open-source technologies deployed with Docker Compose.
+It follows the Lambda Architecture, with a batch path for archived data and a speed path for incoming events.
+Both paths are designed to provide results through a common serving layer.
+Figure~\ref{fig:ztm-lambda-architecture} presents the components and the main data flows, \todo{update the diagram (Airflow, final Cassandra tables, model registry)}
 
 \begin{figure}[H]
     \centering
@@ -671,35 +684,35 @@ The solution uses open-source technologies deployed with Docker Compose. It foll
     \label{fig:ztm-lambda-architecture}
 \end{figure}
 
-\subsection{Ingestion Layer (Implemented)}
+\subsection{Ingestion Layer}
 
 The ingestion layer connects the external data sources to the two processing paths. The Python simulator prepares time-aligned GPS and environmental snapshots, and NiFi routes them to HDFS Raw and Kafka. NiFi also archives GTFS timetables. The output is a persistent history of source messages in HDFS and a separate stream of validated events in Kafka.
 
-\subsection{Batch Layer (Partially Implemented)}
+\subsection{Batch Layer}
 
 The Batch Layer uses Apache Spark to process historical data stored in HDFS. Its main tasks are to clean incoming observations, prepare datasets for machine learning, and provide reference data, trained models and historical statistics to the other layers.
 
 The batch pipeline runs every 15 minutes. It reads new GPS, weather and air quality files from HDFS Raw, using processing manifests to avoid processing the same files repeatedly. Spark validates the records, removes invalid data and duplicates, and standardises timestamps. The cleaned data is stored in HDFS as partitioned Parquet files with Snappy compression. Processing manifests are updated after successful writes.
 
-The pipeline also processes GTFS timetables and prepares the \texttt{schedule\_stops} reference dataset for Spark Structured Streaming. This dataset contains planned stop and departure information needed to process incoming GPS observations. It is checked during each batch cycle and updated when a new service date or GTFS version requires it. Separately, historical datasets for machine learning are prepared and refreshed no more often than every 12 hours.
+The pipeline also processes GTFS timetables and prepares the \texttt{schedule\_stops} reference dataset for Spark Structured Streaming. This dataset contains planned stop and departure information needed to process incoming GPS observations. It is checked during each batch cycle and updated when a new service date or GTFS version requires it. Each new version is written to a separate directory and then a small pointer file for the service date is switched to it, so streaming always reads a complete timetable and never one that is still being written. Separately, historical datasets for machine learning are prepared and refreshed no more often than every 12 hours.
 
-Model training and historical data aggregation remain to be implemented. The delay prediction model will be trained and evaluated using Spark MLlib, then saved in HDFS for use by Spark Structured Streaming. In addition, historical delay statistics will be calculated and the aggregated results stored in Cassandra.
+\todo{rewrite the layer descriptions below from planned to implemented, add Airflow DAGs, Cassandra tables and the model registry.} The delay prediction model will be trained and evaluated using Spark MLlib, then saved in HDFS for use by Spark Structured Streaming. In addition, historical delay statistics will be calculated and the aggregated results stored in Cassandra.
 
-\subsection{Speed Layer (Planned)}
+\subsection{Speed Layer}
 
 Spark Structured Streaming will consume GPS, weather and air quality events from Kafka. It will validate and preprocess incoming records, align their timestamps and combine vehicle positions with environmental measurements and the timetable reference prepared by the Batch Layer. This will allow Spark to estimate current delays and prepare the features required by the prediction model.
 
 The application will load the trained model from HDFS and use it to predict vehicle delays. Current positions, environmental readings, estimated delays, predictions and real-time statistics will then be written to Cassandra.
 
-\subsection{Serving Layer (Planned)}
+\subsection{Serving Layer}
 
 Apache Cassandra will bring together current observations, delay estimates and predictions from the Speed Layer with historical aggregates produced by the Batch Layer. It will provide a common data source for the dashboard, supporting both live monitoring and analysis of past transport performance.
 
-\subsection{Consumption Layer (Planned)}
+\subsection{Consumption Layer}
 
 A Streamlit dashboard will query Cassandra to display current vehicle positions, environmental conditions, delay estimates and predictions alongside historical delay statistics.
 
-\section{Analytical Approach}
+\section{Analytical Module}
 \label{sec:analytics}
 
 \subsection{Tasks}
@@ -771,6 +784,10 @@ Delay prediction and alerts & Stream & Features computed from live data and scor
 
 All sources are delayed by 15 minutes by the simulator, so the stream shows the situation from 15 minutes earlier.
 
+\subsection{Model evaluation}
+
+\todo{GBTRegressor (maxIter=15, maxDepth=4) on FEATURE\_VERSION 2, chronological split, MAE and RMSE compared with the zero and no-change baselines, results for different scenarios (e.g. bus vs tram, rush hour, rain), activation rule of a new model}
+
 \subsection{Presentation of results to end users}
 
 The results will be shown in a Streamlit dashboard for passengers, dispatchers and analysts. Live panels read data from
@@ -783,6 +800,10 @@ Cassandra, historical panels read batch aggregates that are also exported to Cas
   \item model quality metrics compared with the baselines.
 \end{itemize}
 
+\section{Project Planning}
+
+\todo{remaining tasks until the end of the project}
+
 \section{Use of Artificial Intelligence}
 
 In this milestone AI was used to:
@@ -791,25 +812,25 @@ In this milestone AI was used to:
     \item Structure and improve readability of the report, correct grammatical and linguistic errors, generate tables
 \end{itemize}
 
-\section{Division of Responsibilities}
+\section{Team Contributions}
 
-Table~\ref{tab:responsibilities} shows the work done by each team member in this milestone.
+Table~\ref{tab:responsibilities} shows the work done by each team member in this milestone. \todo{fill in for Milestone 3}
 
 \begin{table}[H]
 \centering
 \small
-\caption{Work done by team members in Milestone 2.}\label{tab:responsibilities}
+\caption{Work done by team members in Milestone 3.}\label{tab:responsibilities}
 \begin{tabular}{|>{\raggedright\arraybackslash}p{2.2cm}|>{\raggedright\arraybackslash}p{6.6cm}|>{\raggedright\arraybackslash}p{4.6cm}|}
 \hline
 \textbf{Team member} & \textbf{Code} & \textbf{Report and tests} \\
 \hline
-Emil Łasocha & ML stage: estimating delays at stops from GPS and GTFS, building the ML data set with features and target, automatic refresh in the batch pipeline, table of scheduled stops for the stream path, unit tests & ML dataset and Analytical Approach sections \\
+Emil Łasocha & - & - \\
 \hline
-Michał Szewczak & - & Conceptual Data Model \\
+Michał Szewczak & - & - \\
 \hline
-Sebastian Trojan & Python source simulator, NiFi ingestion flows, Kafka and HDFS setup in Docker Compose, Spark batch cleaning (Raw to Cleaned), GTFS processing and the first enriched data set, data contracts documentation & Updates to PM1 Report, Data Acquisition and Transformation and System Architecture sections, updated architecture diagram \\
+Sebastian Trojan & - & - \\
 \hline
-Tymoteusz Urban & Running and monitoring the data collection (healthcheck alerts, memory limits, NiFi reset script, log analysis scripts, recovery instructions), fixes in data cleaning, building the ML data set day by day, scripts describing the data sources & Description of Datasets section, Functional and Quality Tests, corrections of the whole report, presentation \\
+Tymoteusz Urban & - & - \\
 \hline
 \end{tabular}
 \end{table}
