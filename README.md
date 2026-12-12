@@ -120,6 +120,11 @@ To enable Airflow scheduling, also set `AIRFLOW_DB_PASSWORD` and
 `AIRFLOW_JWT_SECRET` to two different random hex strings (`openssl rand -hex 32`).
 Do not commit `.env`.
 
+### Requirements for notebooks
+
+- `eda_batch.ipynb`:
+`pip install pandas pyarrow matplotlib jupyter`, about 5 GB of free RAM for the whole data set
+
 ## Start the project
 
 Run commands from the project root (`~/projects/big-data-ztm` on WSL).
