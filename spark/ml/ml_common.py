@@ -53,6 +53,10 @@ DEFAULT_HORIZON_TOLERANCE_S = 300
 DEFAULT_CONFIRM_LAG_S = 30
 DEFAULT_AIR_PARAMS = ("PM10", "PM2.5", "NO2")
 
+# Weather stations whose precipitation sensor never goes back to 0 on dry days.
+# For them int_opadu counts as precipitation only above this value, other stations use 0.
+PRECIP_THRESHOLD = {"Stacja Torwar": 1.6, "Stacja Płochocińska": 1.2, "Stacja Siekierkowska": 0.8}
+
 LOCK_FILE = os.getenv("ML_LOCK_FILE", "/var/lock/ztm/batch.lock")
 
 
@@ -114,6 +118,15 @@ def grid_x(lon: Column) -> Column:
 
 def grid_y(lat: Column) -> Column:
     return F.floor(lat / CELL_LAT_DEG).cast("int")
+
+
+def is_precipitation(station_id: Column, precip: Column) -> Column:
+    """ True if precip is above the threshold of the station (0 if not in PRECIP_THRESHOLD), NULL if precip is NULL """
+    threshold = F.lit(0.0)
+    for name, value in PRECIP_THRESHOLD.items():
+        # station_id is sha2 of the normalized station name (see clean_raw.py)
+        threshold = F.when(station_id == F.sha2(F.lower(F.trim(F.lit(name))), 256), F.lit(value)).otherwise(threshold)
+    return F.when(precip.isNotNull(), precip > threshold)
 
 
 def service_day_start_epoch(service_date: Column) -> Column:

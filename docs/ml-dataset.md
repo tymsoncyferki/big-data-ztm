@@ -119,7 +119,7 @@ The GTFS feed for a service date is chosen by `pick_feed_versions`: among feeds 
 | `last_delay_s`, `last_delay_age_s`, `delay_change_s` | delay at the last confirmed stop, seconds since then, change vs the stop before |
 | `last_stop_sequence`, `trip_last_sequence`, `trip_progress` | position along the trip, 0..1 |
 | `temp_air`, `temp_road`, `humidity`, `wind_speed`, `wind_dir`, `precip_intensity` | nearest weather station, same minute; out-of-range values become NULL |
-| `wind_dir_sin`, `wind_dir_cos`, `is_raining` | derived from wind direction and precipitation |
+| `wind_dir_sin`, `wind_dir_cos`, `is_raining` | derived from wind direction and precipitation; `is_raining` = `precip_intensity` > threshold of the station (0, or the value from `PRECIP_THRESHOLD` in `ml_common.py` for 3 stations which never report 0) |
 | `weather_station_dist_m`, `weather_missing` | distance to that station; true if all weather values are NULL |
 | `air_pm10`, `air_pm2_5`, `air_no2` (+ `_dist_m`), `air_missing` | nearest station that measures that pollutant; NULL (not 0) if unavailable |
 | `target_delay_s`, `target_horizon_s`, `has_target` | see above |

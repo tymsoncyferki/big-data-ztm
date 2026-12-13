@@ -23,6 +23,7 @@ from ml_common import (
     LOOKUP_CELL_DEG,
     WARSAW_TZ,
     haversine_m,
+    is_precipitation,
 )
 
 MAX_SPEED_KMH = 120.0        # faster than this between two pings = GPS glitch
@@ -326,11 +327,7 @@ def join_weather(
         joined.withColumn("weather_missing", all_null)
         .withColumn("wind_dir_sin", F.sin(wind_rad))
         .withColumn("wind_dir_cos", F.cos(wind_rad))
-        .withColumn(
-            "is_raining",
-            F.when(F.col("precip_intensity").isNull(), F.lit(None).cast("boolean"))
-            .otherwise(F.col("precip_intensity") > 0),
-        )
+        .withColumn("is_raining", is_precipitation(F.col("weather_station_id"), F.col("precip_intensity")))
     )
 
 

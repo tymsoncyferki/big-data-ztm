@@ -17,10 +17,15 @@ Manual backfill: load-history.sh --start 2026-11-15
 import argparse
 import logging
 import os
+import sys
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from pyspark.sql import Column, DataFrame, SparkSession, functions as F
+
+# shared precipitation thresholds live in spark/ml/ml_common.py
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ml"))
+from ml_common import is_precipitation  # noqa: E402
 
 LOG = logging.getLogger("ztm-history")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -106,7 +111,8 @@ def save_weather(spark: SparkSession, base: str, day: date) -> None:
             F.avg(F.when(F.col("temp_pow").between(-50, 60), F.col("temp_pow"))).alias("temp_air_mean"),
             F.min(F.when(F.col("temp_naw").between(-50, 90), F.col("temp_naw"))).alias("temp_road_min"),
             # 1 = precipitation, 0 = none, null = no valid measurement (skipped by avg)
-            F.avg(F.when(precip.between(0, 500), (precip > 0).cast("double"))).alias("precip_share"),
+            F.avg(F.when(precip.between(0, 500),
+                         is_precipitation(F.col("station_id"), precip).cast("double"))).alias("precip_share"),
         )
         .withColumn("service_date", F.lit(day.isoformat()))
     )

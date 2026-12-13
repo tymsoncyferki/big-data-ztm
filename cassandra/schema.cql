@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS ztm.air_by_hour (
 
 -- Daily trend for the whole city, one row per day, with the daily weather.
 -- incomplete = day with gaps in the data collection (too few visits).
--- precip_share = share of weather measurements with precipitation > 0.
+-- precip_share = share of weather measurements with precipitation above the station
+-- threshold (0, or PRECIP_THRESHOLD in spark/ml/ml_common.py for 3 stations).
 CREATE TABLE IF NOT EXISTS ztm.city_daily_delays (
     service_date text,
     visits bigint,
