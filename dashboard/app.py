@@ -5,6 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 from cassandra.cluster import Cluster
@@ -15,6 +16,8 @@ SHARDS = int(os.getenv("STREAM_SHARDS", "8"))
 HOST = os.getenv("CASSANDRA_HOST", "cassandra")
 PORT = int(os.getenv("CASSANDRA_PORT", "9042"))
 TABLES = {"gps": "gps_by_hour", "weather": "weather_by_hour", "air": "air_by_hour"}
+TOP_N = 10  # rows shown in the ranking charts
+MIN_VISITS = 2000  # same as in the batch EDA, skips rare routes and stops (night buses etc.)
 
 st.set_page_config(page_title="Warsaw ZTM | Live transport", page_icon="🚌", layout="wide")
 
@@ -47,18 +50,18 @@ def recent_rows(dataset: str, hours: int = 2, limit_per_shard: int = 500) -> pd.
     return pd.DataFrame(result)
 
 
-@st.cache_data(ttl=120, show_spinner=False)
-def daily_history(days: int = 7) -> pd.DataFrame:
-    sess = cassandra_session()
-    result = []
-    for i in range(days):
-        day = (datetime.now(WARSAW).date() - timedelta(days=i)).isoformat()
-        stmt = SimpleStatement(
-            "SELECT service_date,route_short_name,visits,mean_delay_s,late_share "
-            "FROM route_daily_delays WHERE service_date=%s"
-        )
-        result.extend(dict(row._asdict()) for row in sess.execute(stmt, (day,)))
-    return pd.DataFrame(result)
+@st.cache_data(ttl=600, show_spinner=False)
+def history_table(table: str) -> pd.DataFrame:
+    """Whole history table, they are small (at most a few thousand rows)."""
+    rows = cassandra_session().execute(SimpleStatement(f"SELECT * FROM {table}", fetch_size=5000))
+    return pd.DataFrame([dict(row._asdict()) for row in rows])
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def route_hours(route: str) -> pd.DataFrame:
+    rows = cassandra_session().execute(
+        "SELECT is_weekend, hour_local, mean_delay_s FROM route_hour_delays WHERE route_short_name=%s", (route,))
+    return pd.DataFrame([dict(row._asdict()) for row in rows])
 
 
 def most_recent(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
@@ -176,21 +179,132 @@ def environment_page():
                                    if c in subset.columns]], use_container_width=True, hide_index=True)
 
 
+def to_minutes(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.copy()
+    frame["mean_delay_min"] = (frame["mean_delay_s"] / 60).round(2)
+    for col in ["on_time_share", "late_share", "very_late_share"]:
+        if col in frame.columns:
+            frame[col] = (frame[col] * 100).round(1)
+    return frame
+
+
+def ranking(frame: pd.DataFrame, column: str, columns: list[str], label: str | None = None):
+    """Top TOP_N as a bar chart, the whole ranking in an expander."""
+    if label is None:
+        label = column
+    frame = frame.sort_values("mean_delay_min", ascending=False)
+    top = frame.head(TOP_N)
+    # bigger labels, labelLimit=0 so long stop names are not cut
+    chart = alt.Chart(top).mark_bar().encode(
+        x=alt.X("mean_delay_min:Q", title="Mean delay (min)"),
+        y=alt.Y(f"{column}:N", sort="-x", title=label,
+                axis=alt.Axis(labelFontSize=15, labelLimit=0, labelOverlap=False, titleFontSize=14)),
+        tooltip=[column, "mean_delay_min", "visits"],
+    ).properties(height=alt.Step(40))  # 40 px per bar, so every label fits
+    st.altair_chart(chart)
+    with st.expander(f"Show all ({len(frame)})"):
+        st.dataframe(frame[columns], hide_index=True)
+
+
+def kpi_section(city: pd.DataFrame, start: str, end: str):
+    period = city[(city["service_date"] >= start) & (city["service_date"] <= end)]
+    visits = period["visits"].sum()
+
+    def weighted(col: str) -> float:
+        return (period[col] * period["visits"]).sum() / visits
+
+    st.caption(f"Period: {start} - {end}")
+    a, b, c, d, e = st.columns(5)
+    a.metric("Mean delay", f"{weighted('mean_delay_s') / 60:.2f} min")
+    b.metric("On time (-1 to 3 min)", f"{weighted('on_time_share') * 100:.1f} %")
+    c.metric("Late (3-10 min)", f"{weighted('late_share') * 100:.1f} %")
+    d.metric("Very late (> 10 min)", f"{weighted('very_late_share') * 100:.1f} %")
+    e.metric("Stop visits", f"{int(visits):,}".replace(",", " "))
+
+
+def trend_section(city: pd.DataFrame):
+    city = to_minutes(city).sort_values("service_date")
+    city["day"] = pd.to_datetime(city["service_date"])
+    city["data"] = city["incomplete"].map({True: "incomplete day", False: "complete day"})
+    weather = {"Precipitation share": "precip_share", "Mean air temperature (°C)": "temp_air_mean",
+               "Min road temperature (°C)": "temp_road_min"}
+    choice = st.selectbox("Weather", ["None"] + list(weather), key="history_weather")
+
+    line = alt.Chart(city).mark_line(color="gray").encode(
+        x=alt.X("day:T", title="Service date"), y=alt.Y("mean_delay_min:Q", title="Mean delay (min)"))
+    points = alt.Chart(city).mark_circle(size=70).encode(
+        x="day:T", y="mean_delay_min:Q",
+        color=alt.Color("data:N", title=None,
+                        scale=alt.Scale(domain=["complete day", "incomplete day"], range=["#1f77b4", "#d62728"])),
+        tooltip=["service_date", "mean_delay_min", "visits", "data"])
+    chart = line + points
+    if choice != "None":
+        # weather on the same chart with its own y axis on the right
+        weather_line = alt.Chart(city).mark_line(color="#ff7f0e", strokeDash=[5, 3]).encode(
+            x="day:T",
+            y=alt.Y(f"{weather[choice]}:Q", title=choice, axis=alt.Axis(titleColor="#ff7f0e")))
+        chart = alt.layer(chart, weather_line).resolve_scale(y="independent")
+    st.altair_chart(chart)
+    st.caption("Incomplete day = gaps in the data collection (less than 85% of normal visits), "
+               "its values are less reliable. Weather (if selected) is the dashed orange line, right axis.")
+
+
+def routes_section(routes: pd.DataFrame):
+    routes = to_minutes(routes[routes["visits"] >= MIN_VISITS])
+    st.subheader("Most delayed routes")
+    ranking(routes, "route_short_name", ["route_short_name", "vehicle", "mean_delay_min", "on_time_share",
+                                         "late_share", "very_late_share", "visits"], "Route Name")
+
+    st.subheader("Hour profile")
+    route = st.selectbox("Route", sorted(routes["route_short_name"], key=lambda r: (len(r), r)),
+                         key="history_route")
+    hours = route_hours(route)
+    if hours.empty:
+        st.info("No hour profile for this route.")
+        return
+    hours["day"] = hours["is_weekend"].map({True: "weekend", False: "weekday"})
+    hours["mean_delay_min"] = hours["mean_delay_s"] / 60
+    profile = hours.pivot(index="hour_local", columns="day", values="mean_delay_min").reindex(range(24))
+    st.line_chart(profile, x_label="Hour (Warsaw time)", y_label="Mean delay (min)")
+
+
+def stops_section(stops: pd.DataFrame):
+    stops = to_minutes(stops[stops["visits"] >= MIN_VISITS])
+    st.subheader("Most delayed stops")
+    stops["stop"] = stops["stop_name"].fillna("?") + " (" + stops["stop_id"] + ")"
+    ranking(stops, "stop", ["stop_id", "stop_name", "mean_delay_min", "on_time_share",
+                            "late_share", "very_late_share", "visits"], "Stop Name")
+
+    st.subheader("Map of stops")
+    stops = stops.dropna(subset=["lat", "lon"])
+    stops["color"] = "#2ca02c"
+    stops.loc[stops["mean_delay_min"] > 2, "color"] = "#ffbf00"
+    stops.loc[stops["mean_delay_min"] > 5, "color"] = "#d62728"
+    st.map(stops, latitude="lat", longitude="lon", color="color", size=40)
+    st.caption("Mean delay: green up to 3 min, yellow 3-5 min, red over 5 min.")
+
+
 def history_page():
-    history = daily_history()
-    if history.empty:
+    city = history_table("city_daily_delays")
+    routes = history_table("route_delays")
+    stops = history_table("stop_delays")
+    if city.empty or routes.empty or stops.empty:
         st.info("No historical statistics are available. Generate stop_visits in HDFS first, "
                 "then run scripts/load-history.sh.")
         return
-    date_options = sorted(history["service_date"].unique(), reverse=True)
-    day = st.selectbox("GTFS service date", date_options)
-    frame = history[history["service_date"] == day].sort_values("visits", ascending=False)
-    a, b = st.columns(2)
-    a.metric("Stop visits", int(frame["visits"].sum()))
-    b.metric("Routes", len(frame))
-    st.bar_chart(frame.head(30).set_index("route_short_name")["mean_delay_s"],
-                 x_label="Route", y_label="Mean delay (s)")
-    st.dataframe(frame, use_container_width=True, hide_index=True)
+    start, end = routes["period_start"].iloc[0], routes["period_end"].iloc[0]
+    st.caption(f"Statistics from stop visits detected by the batch layer. Rankings and the hour profile: "
+               f"{start} - {end}, only routes and stops with at least {MIN_VISITS} visits. "
+               "On time = delay between -1 and 3 min.")
+    sub = st.tabs(["Overview", "Daily trend", "Routes", "Stops"])
+    with sub[0]:
+        kpi_section(city, start, end)
+    with sub[1]:
+        trend_section(city)
+    with sub[2]:
+        routes_section(routes)
+    with sub[3]:
+        stops_section(stops)
 
 
 @st.fragment(run_every="30s")
