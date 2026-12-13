@@ -217,7 +217,7 @@ def kpi_section(city: pd.DataFrame, start: str, end: str):
     a, b, c, d, e = st.columns(5)
     a.metric("Mean delay", f"{weighted('mean_delay_s') / 60:.2f} min")
     b.metric("On time (-1 to 3 min)", f"{weighted('on_time_share') * 100:.1f} %")
-    c.metric("Late (3-10 min)", f"{weighted('late_share') * 100:.1f} %")
+    c.metric("Late (> 3 min)", f"{weighted('late_share') * 100:.1f} %")
     d.metric("Very late (> 10 min)", f"{weighted('very_late_share') * 100:.1f} %")
     e.metric("Stop visits", f"{int(visits):,}".replace(",", " "))
 
@@ -281,7 +281,7 @@ def stops_section(stops: pd.DataFrame):
     stops.loc[stops["mean_delay_min"] > 2, "color"] = "#ffbf00"
     stops.loc[stops["mean_delay_min"] > 5, "color"] = "#d62728"
     st.map(stops, latitude="lat", longitude="lon", color="color", size=40)
-    st.caption("Mean delay: green up to 3 min, yellow 3-5 min, red over 5 min.")
+    st.caption("Mean delay: green up to 2 min, yellow 2-5 min, red over 5 min.")
 
 
 def history_page():
