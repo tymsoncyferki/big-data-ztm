@@ -54,7 +54,7 @@ def daily_history(days: int = 7) -> pd.DataFrame:
     for i in range(days):
         day = (datetime.now(WARSAW).date() - timedelta(days=i)).isoformat()
         stmt = SimpleStatement(
-            "SELECT service_date,route_short_name,visits,mean_delay_s,median_delay_s,late_share "
+            "SELECT service_date,route_short_name,visits,mean_delay_s,late_share "
             "FROM route_daily_delays WHERE service_date=%s"
         )
         result.extend(dict(row._asdict()) for row in sess.execute(stmt, (day,)))

@@ -1,4 +1,4 @@
-"""Daily HDFS stop_visits -> Cassandra aggregation through existing Spark image."""
+"""Daily HDFS stop_visits -> partial sums in HDFS -> Cassandra history tables."""
 from datetime import datetime, timedelta, timezone
 
 from airflow.sdk import DAG
@@ -8,9 +8,9 @@ from docker.types import Mount
 
 with DAG(
     dag_id="ztm_history_aggregation",
-    description="Refresh last 7 days of Cassandra route history",
+    description="Recompute last 2 service days and publish history tables",
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
-    schedule="30 4 * * *",  # 04:30 UTC
+    schedule="30 4 * * *",  # 04:30 UTC, the service day ends ~04:00 local time
     catchup=False,
     is_paused_upon_creation=True,  # unpause after stop_visits + Cassandra are ready
     max_active_runs=1,
@@ -20,7 +20,7 @@ with DAG(
     load_history = DockerOperator(
         task_id="load_history",
         image="big-data-ztm-batch:latest",
-        command=["bash", "-c", "exec bash /opt/project/scripts/run-history.sh --days 7"],
+        command=["bash", "-c", "exec bash /opt/project/scripts/run-history.sh"],
         docker_url="unix://var/run/docker.sock",
         network_mode="big-data-ztm_default",
         mounts=[Mount(source="big-data-ztm_batch_lock", target="/var/lock/ztm", type="volume")],

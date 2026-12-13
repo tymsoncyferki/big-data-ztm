@@ -56,16 +56,96 @@ CREATE TABLE IF NOT EXISTS ztm.air_by_hour (
 ) WITH CLUSTERING ORDER BY (event_time DESC, station_id ASC, param_code ASC)
   AND default_time_to_live = 172800;
 
--- The historical batch loader writes one row per route/date; no TTL.
+-- Historical statistics written by spark/serving/load_history.py (no TTL).
+-- They are computed from daily partial sums in HDFS, so only means and shares
+-- (no median). Thresholds same as in the batch EDA: on time = delay between
+-- -60 s and 180 s, late = over 180 s, very late = over 600 s.
+-- Hours are Europe/Warsaw local time.
+
+-- Daily trend for the whole city, one row per day, with the daily weather.
+-- incomplete = day with gaps in the data collection (too few visits).
+-- precip_share = share of weather measurements with precipitation > 0.
+CREATE TABLE IF NOT EXISTS ztm.city_daily_delays (
+    service_date text,
+    visits bigint,
+    incomplete boolean,
+    mean_delay_s double,
+    on_time_share double,
+    late_share double,
+    very_late_share double,
+    temp_air_mean double,
+    temp_road_min double,
+    precip_share double,
+    PRIMARY KEY (service_date)
+);
+
+-- Daily trend per route, one partition per day.
 CREATE TABLE IF NOT EXISTS ztm.route_daily_delays (
     service_date text,
     route_short_name text,
+    vehicle text,
     visits bigint,
     mean_delay_s double,
-    median_delay_s double,
+    on_time_share double,
     late_share double,
+    very_late_share double,
     PRIMARY KEY ((service_date), route_short_name)
 );
+
+-- Ranking of routes for the last N days (whole table rewritten every night).
+CREATE TABLE IF NOT EXISTS ztm.route_delays (
+    route_short_name text,
+    vehicle text,
+    period_start text,
+    period_end text,
+    visits bigint,
+    mean_delay_s double,
+    on_time_share double,
+    late_share double,
+    very_late_share double,
+    PRIMARY KEY (route_short_name)
+);
+
+-- Hour profile of one route for the last N days, one partition per route
+-- so the dashboard reads only the route chosen by the user.
+CREATE TABLE IF NOT EXISTS ztm.route_hour_delays (
+    route_short_name text,
+    is_weekend boolean,
+    hour_local int,
+    visits bigint,
+    mean_delay_s double,
+    on_time_share double,
+    late_share double,
+    very_late_share double,
+    PRIMARY KEY ((route_short_name), is_weekend, hour_local)
+);
+
+-- Ranking and map of stops for the last N days (whole table rewritten every night).
+CREATE TABLE IF NOT EXISTS ztm.stop_delays (
+    stop_id text,
+    stop_name text,
+    lat double,
+    lon double,
+    period_start text,
+    period_end text,
+    visits bigint,
+    mean_delay_s double,
+    on_time_share double,
+    late_share double,
+    very_late_share double,
+    PRIMARY KEY (stop_id)
+);
+
+-- route_daily_delays already exists on older installs (late_share there meant > 60 s,
+-- the old median_delay_s column is not filled anymore).
+ALTER TABLE ztm.route_daily_delays ADD IF NOT EXISTS vehicle text;
+ALTER TABLE ztm.route_daily_delays ADD IF NOT EXISTS on_time_share double;
+ALTER TABLE ztm.route_daily_delays ADD IF NOT EXISTS very_late_share double;
+
+-- weather columns added after the weather EDA
+ALTER TABLE ztm.city_daily_delays ADD IF NOT EXISTS temp_air_mean double;
+ALTER TABLE ztm.city_daily_delays ADD IF NOT EXISTS temp_road_min double;
+ALTER TABLE ztm.city_daily_delays ADD IF NOT EXISTS precip_share double;
 
 -- In-place upgrade for projects which already have gps_by_hour. Safe to rerun.
 -- An absent model yields NULL predicted_delay_s, never a fabricated forecast.
