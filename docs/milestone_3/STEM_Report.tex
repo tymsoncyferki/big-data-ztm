@@ -617,9 +617,118 @@ missing pings) also have no target and are not used for training. Movement, weat
 \section{Exploratory Data Analysis}
 \label{sec:eda}
 
-\todo{results from notebooks/eda\_batch.ipynb on stop\_visits (15.11-11.12): data quality and gaps, delay distribution, delay by hour and weekday, buses vs trams, routes, stops, delay along the trip, size of possible aggregates, conclusions}
+The EDA of the batch data was done in the notebook \path{notebooks/eda_batch.ipynb} on the stop visits exported from HDFS
+(one row is one vehicle passing one stop, with its delay against the GTFS timetable). We used the data from 17.11 to 11.12.
+The goal was to check which statistics make sense for the historical part of the dashboard.
 
-\todo{EDA of ml\_dataset (Emil): features vs target, weather and air quality}
+\subsection{Data quality}
+
+Most of the data is complete enough to be used without additional filtering. There are almost no missing values or duplicates, the GPS
+points are close to the stops and very big delays are rare. The only gaps in the data are a few hours when the collecting PC
+restarted (for example after a Windows update). Days with gaps are marked in the aggregates (Section~\ref{sec:historical}).
+There was a small problem with 3 of the weather stations - it is described in Section~\ref{sec:data-sets}.
+
+\subsection{Delay in time}
+
+Most vehicles are on time or a bit late, the mean delay is about 2.7 min and the median about 1.3 min. The distribution has a
+long tail of big delays (Figure~\ref{fig:eda-hist}). We split the visits into on time (from -1 to +3 min), late (more than
+3 min) and very late (more than 10 min). About two thirds of the visits are on time.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\linewidth]{eda/delay_histogram.png}
+\caption{Distribution of the delay.}
+\label{fig:eda-hist}
+\end{figure}
+
+On weekdays there are two clear peaks in the rush hours (morning 7-9 and afternoon 15-17), while on weekends the delay is low the whole day
+(Figure~\ref{fig:eda-hour}), so the hour profile is shown separately for weekdays and weekends. The delay also differs a lot
+between single days (Figure~\ref{fig:eda-day}), but this is because with only a few weeks of data an average by day of the week
+depends mostly on outlier single days (e.g. the worst day was 3.12 when the roads were very slippery).
+This is why the dashboard shows the daily trend instead.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\linewidth}
+  \includegraphics[width=\linewidth]{eda/delay_by_hour.png}
+  \caption{By hour.}
+  \label{fig:eda-hour}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\linewidth}
+  \includegraphics[width=\linewidth]{eda/delay_per_day.png}
+  \caption{By day.}
+  \label{fig:eda-day}
+\end{subfigure}
+\caption{Mean delay by hour of the day and by day.}
+\end{figure}
+
+\subsection{Vehicles, routes and stops}
+
+Buses are about twice as late as trams and have much bigger rush hour peaks (Figure~\ref{fig:eda-vehicle}) - no wonder, as trams
+have separate tracks. Rare routes and stops (night lines, single trips) were skipped. All most delayed
+routes are buses (Figure~\ref{fig:eda-routes}), the most punctual ones are night buses and some tram lines. The delay also grows
+along the trip (Figure~\ref{fig:eda-trip}), which is useful for the prediction model as well.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\linewidth}
+  \includegraphics[width=\linewidth]{eda/bus_tram_by_hour.png}
+  \caption{Buses and trams by hour.}
+  \label{fig:eda-vehicle}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\linewidth}
+  \includegraphics[width=\linewidth]{eda/delay_along_trip.png}
+  \caption{By stop number on the trip.}
+  \label{fig:eda-trip}
+\end{subfigure}
+\caption{Mean delay of buses and trams and along the trip.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.45\linewidth}
+  \includegraphics[width=\linewidth]{eda/top_routes.png}
+  \caption{Routes.}
+  \label{fig:eda-routes}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.53\linewidth}
+  \includegraphics[width=\linewidth]{eda/top_stops.png}
+  \caption{Stops.}
+  \label{fig:eda-stops}
+\end{subfigure}
+\caption{Routes and stops with the highest mean delay.}
+\end{figure}
+
+\subsection{Weather}
+
+For every day we compared the delay with the mean air temperature, the minimal road temperature and the share of measurements
+with precipitation (Figure~\ref{fig:eda-weather}). The precipitation field is not described in the API documentation, so we use
+it only as precipitation yes/no. Three stations always show a small value even on dry days (a constant offset of the sensor),
+so for them precipitation counts only above their own threshold: 1.6 for Torwar, 1.2 for Płochocińska and 0.8 for
+Siekierkowska. For the other stations any value above 0 means precipitation. The same thresholds are used in the ML features
+and in the aggregates. 
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{eda/weather_scatter.png}
+\caption{Daily mean delay compared with daily weather (numbers are days of the month).}
+\label{fig:eda-weather}
+\end{figure}
+
+Precipitation has a clear relation with the delay, especially on weekdays (correlation about 0.6), the temperatures have almost
+none. Weekends were checked separately, because their low delay hides the weather effect. Still, it is important to remember that we have less than a month of data,
+so the results are not very reliable.
+
+\subsection{Conclusions}
+
+Finally, for the dashboard we chose: KPIs (on time, late and very late visits), daily trend of the city with the weather,
+ranking of routes, ranking and map of stops and the hour profile of a route. 
+More detailed aggregates (for example stop x hour) were rejected, because many groups would have too few visits.
+
+\todo{EDA of ml\_dataset (Emil): features vs target, more advanced weather analysis and air quality}
 
 \section{Data Acquisition and Transformation}
 \label{sec:data-acquisition-transformation}
@@ -731,9 +840,9 @@ Delay prediction about 10 minutes ahead & Regression & Batch training, stream pr
 \hline
 Alerts for lines and areas with high predicted delay & Threshold on predictions & Stream & Model output & Planned \\
 \hline
-Historical delay statistics by line, stop, hour, weekday and weather & Aggregation & Batch & stop\_visits, ml\_dataset & Planned \\
+Historical delay statistics by line, stop, hour, day and weather & Aggregation & Batch & stop\_visits, weather & Implemented \\
 \hline
-Weather impact (dry vs rainy days, most weather-sensitive lines and stops) & Comparison and correlation & Batch & ml\_dataset & Planned \\
+Weather impact (daily delay vs weather) & Comparison and correlation & Batch & stop\_visits, weather & Implemented, ranking of weather-sensitive lines dropped \\
 \hline
 Reference models (no change, predict zero) & Baselines & Batch & ml\_dataset & Implemented \\
 \hline
@@ -756,10 +865,58 @@ for testing, so that no information from the future gets into training. The mode
 for every build of the data set.
 
 \subsection{Historical statistics and weather impact}
+\label{sec:historical}
 
-Batch jobs will compute average delays by line, stop, hour, day of the week and weather. They will also compare delays on dry
-and rainy days (and in other conditions like strong wind or low temperature) and rank the lines and stops whose delays grow the
-most in bad weather.
+The historical statistics are computed in batch by \path{spark/serving/load_history.py} from the stop visits and saved in
+Cassandra for the dashboard. The choice of the aggregates comes from the EDA (Section~\ref{sec:eda}). The job runs every
+night at 4:30 UTC from the Airflow DAG \texttt{ztm\_history\_aggregation}, after the last night trips of the previous service
+day have finished.
+
+\textbf{Incremental processing.} Reading all stop visits every night would be slower every day, so the job works in two steps:
+\begin{enumerate}
+  \item For every service date (by default yesterday and the day before, in case the batch was late with some visits) it
+  computes partial sums per route, route x hour and stop: number of visits, sum of delays, number of on time, late and very
+  late visits. They are saved in HDFS in \path{/data/aggregated/history_<name>/service_date=...}. A rerun overwrites the
+  whole day, so nothing is counted twice. The daily weather (mean air temperature, minimal road temperature and share of
+  measurements with precipitation) is saved in the same way. It is computed for the Warsaw local day, so it matches the
+  service date of the visits (only night trips until about 4:00 belong to the previous service day).
+  \item The partial sums are added up and written to Cassandra. The mean delay is the sum of delays divided by the number of
+  visits, the shares are computed in the same way. A median cannot be combined from daily values, so the multi-day tables
+  have only means and shares.
+\end{enumerate}
+Older days can be loaded once with \path{load-history.sh --start <date>}.
+
+The thresholds are the same as in the EDA: on time means a delay between -60 s and 180 s, late means more than 180 s and
+very late more than 600 s. Table~\ref{tab:history-tables} lists the tables.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Cassandra tables with historical statistics.}\label{tab:history-tables}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.2cm}|>{\raggedright\arraybackslash}p{3.6cm}|>{\raggedright\arraybackslash}p{7cm}|}
+\hline
+\textbf{Table} & \textbf{Key} & \textbf{Content} \\
+\hline
+city\_daily\_delays & service\_date & Daily trend of the whole city with the daily weather. incomplete is set for days with less than 85\% of the normal number of visits (gaps in the collection) \\
+\hline
+route\_daily\_delays & service\_date, route & Daily trend of every route \\
+\hline
+route\_delays & route & Ranking of routes for the last 28 days \\
+\hline
+route\_hour\_delays & route, weekend, hour & Hour profile of a route for the last 28 days, one partition per route so the dashboard reads only the selected one \\
+\hline
+stop\_delays & stop & Ranking and map of stops for the last 28 days, with stop name and position from GTFS \\
+\hline
+\end{tabular}
+\end{table}
+
+The ranking and profile tables are rewritten every night, so routes and stops that disappeared from the last 28 days do not
+stay in them.
+
+The weather impact is shown in the daily trend, where the delay of every day is shown next to its weather. Section~\ref{sec:eda}
+shows that precipitation has a clear relation with the delay (correlation 0.62 on weekdays). The planned ranking of lines and
+stops most sensitive to bad weather was dropped, because with less than a month of data there are too few rainy days for
+single lines and the results would not be reliable. It can be added when more data is collected.
 
 \subsection{Batch and stream}
 
@@ -795,8 +952,8 @@ Cassandra, historical panels read batch aggregates that are also exported to Cas
 \begin{itemize}
   \item a map with vehicles coloured by their current delay, filters by line and stop, and current weather and air quality,
   \item predicted delays for the selected line and a list of lines and areas where the predicted delay is above a chosen threshold,
-  \item historical statistics, average delays by line, stop, hour, day of the week and weather,
-  \item a ranking of lines and stops most sensitive to bad weather,
+  \item historical statistics: KPIs (share of on time, late and very late visits, buses vs trams), daily trend of the city
+  with the daily weather, ranking of routes, ranking and map of stops and the hour profile of a selected route,
   \item model quality metrics compared with the baselines.
 \end{itemize}
 
