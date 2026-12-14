@@ -35,12 +35,12 @@ KAFKA = os.getenv("KAFKA_BOOTSTRAP", "kafka:19092")
 SHARDS = int(os.getenv("STREAM_SHARDS", "8"))
 TRIGGER = os.getenv("STREAM_TRIGGER", "30 seconds")
 STARTING_OFFSETS = os.getenv("STREAM_STARTING_OFFSETS", "earliest")
-MAX_OFFSETS_PER_TRIGGER = int(os.getenv("STREAM_MAX_OFFSETS_PER_TRIGGER", "1200"))
+MAX_OFFSETS_PER_TRIGGER = int(os.getenv("STREAM_MAX_OFFSETS_PER_TRIGGER", "3000"))
 WITH_SCHEDULE = os.getenv("ENABLE_SCHEDULE_LOOKUP", "true").lower() == "true"
-# Opt-in, single-driver cache. Cassandra is still used for cold start and fallback.
-HISTORY_CACHE_ENABLED = os.getenv("ONLINE_HISTORY_CACHE", "false").lower() == "true"
+# Single-driver cache (on by default). Cassandra is still used for cold start and fallback.
+HISTORY_CACHE_ENABLED = os.getenv("ONLINE_HISTORY_CACHE", "true").lower() == "true"
 HISTORY_CACHE_MAX_ROWS = int(os.getenv("ONLINE_HISTORY_CACHE_MAX_ROWS", "100000"))
-HISTORY_CACHE_MAX_BATCH_ROWS = int(os.getenv("ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS", "2000"))
+HISTORY_CACHE_MAX_BATCH_ROWS = int(os.getenv("ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS", "5000"))
 HISTORY_CACHE = RollingGpsHistory(HISTORY_MINUTES, HISTORY_CACHE_MAX_ROWS) if HISTORY_CACHE_ENABLED else None
 CHECKPOINT = f"{HDFS}/data/streaming/checkpoints"
 SCHEDULE = f"{HDFS}/data/enriched/schedule_stops_active"

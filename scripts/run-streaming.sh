@@ -3,7 +3,7 @@
 set -euo pipefail
 exec /opt/spark/bin/spark-submit \
   --master 'local[2]' \
-  --driver-memory "${STREAM_DRIVER_MEMORY:-2500m}" \
+  --driver-memory "${STREAM_DRIVER_MEMORY:-1200m}" \
   --conf 'spark.jars.ivy=/tmp/ztm-ivy-cache' \
   --conf 'spark.sql.shuffle.partitions=4' \
   --conf 'spark.sql.session.timeZone=UTC' \

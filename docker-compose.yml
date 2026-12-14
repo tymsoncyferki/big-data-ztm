@@ -307,13 +307,13 @@ services:
     environment:
       CASSANDRA_CLUSTER_NAME: ztm-local
       CASSANDRA_DC: datacenter1
-      MAX_HEAP_SIZE: "${CASSANDRA_HEAP:-1024M}"
-      HEAP_NEWSIZE: "${CASSANDRA_HEAP_NEW:-256M}"
+      MAX_HEAP_SIZE: "${CASSANDRA_HEAP:-512M}"
+      HEAP_NEWSIZE: "${CASSANDRA_HEAP_NEW:-128M}"
     ports:
       - "127.0.0.1:9042:9042"
     volumes:
       - cassandra_data:/var/lib/cassandra
-    mem_limit: "${CASSANDRA_MEM_LIMIT:-3g}"
+    mem_limit: "${CASSANDRA_MEM_LIMIT:-1536m}"
     healthcheck:
       test: ["CMD-SHELL", "cqlsh 127.0.0.1 9042 -e 'DESCRIBE KEYSPACES' >/dev/null 2>&1"]
       interval: 20s
@@ -343,7 +343,7 @@ services:
       dockerfile: docker/batch/Dockerfile
     image: big-data-ztm-batch:latest
     command: ["bash", "/opt/project/scripts/run-streaming.sh"]
-    mem_limit: "${STREAM_MEM_LIMIT:-4g}"
+    mem_limit: "${STREAM_MEM_LIMIT:-2g}"
     environment:
       PYSPARK_PYTHON: python3
       PYTHONUNBUFFERED: "1"
@@ -354,12 +354,12 @@ services:
       STREAM_STARTING_OFFSETS: "${STREAM_STARTING_OFFSETS:-earliest}"
       STREAM_TRIGGER: "${STREAM_TRIGGER:-30 seconds}"
       STREAM_SHARDS: "${STREAM_SHARDS:-8}"
-      STREAM_MAX_OFFSETS_PER_TRIGGER: "${STREAM_MAX_OFFSETS_PER_TRIGGER:-1200}"
-      STREAM_DRIVER_MEMORY: "${STREAM_DRIVER_MEMORY:-2500m}"
+      STREAM_MAX_OFFSETS_PER_TRIGGER: "${STREAM_MAX_OFFSETS_PER_TRIGGER:-3000}"
+      STREAM_DRIVER_MEMORY: "${STREAM_DRIVER_MEMORY:-1200m}"
       ONLINE_HISTORY_MINUTES: "${ONLINE_HISTORY_MINUTES:-20}"
-      ONLINE_HISTORY_CACHE: "${ONLINE_HISTORY_CACHE:-false}"
+      ONLINE_HISTORY_CACHE: "${ONLINE_HISTORY_CACHE:-true}"
       ONLINE_HISTORY_CACHE_MAX_ROWS: "${ONLINE_HISTORY_CACHE_MAX_ROWS:-100000}"
-      ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS: "${ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS:-2000}"
+      ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS: "${ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS:-5000}"
       ENABLE_SCHEDULE_LOOKUP: "${ENABLE_SCHEDULE_LOOKUP:-true}"
       ENABLE_MODEL_INFERENCE: "${ENABLE_MODEL_INFERENCE:-true}"
       MODEL_ROOT: hdfs://namenode:8020/data/models/delay_prediction

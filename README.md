@@ -403,14 +403,14 @@ may come back up but no new data reaches HDFS. Check these in order:
 topics, HDFS Raw, Spark cleaning to Parquet, GTFS trip/service enrichment,
 Apache Airflow, GPS-to-GTFS matching with estimated delays at stops,
 the ML dataset, daily model training (v2), Spark Structured Streaming,
-Cassandra, Streamlit dashboard, historical route statistics, diagnostics and
-tests. Online components are optional and have not been validated end-to-end
-against live containers in this patch.
+Cassandra, Streamlit dashboard, historical delay statistics, diagnostics and
+tests. Streaming with the GPS history cache, its memory limits and the historical
+aggregation (`load-history.sh`) were checked on live containers on 2026-12-14
+(see `docs/streaming-performance.md`).
 
-**Still to validate at deployment:** actual stream-to-Cassandra performance,
-model v2 feature alignment, timed joins, HDFS pointer operations and runtime
-behaviour with the available 4-hour history. The weather-sensitivity ranking
-is not implemented.
+**Still to validate:** the trained model v2 in the stream (predictions with the
+status `trained` in the dashboard). The weather-sensitivity ranking is not
+implemented.
 
 ## Repository structure
 

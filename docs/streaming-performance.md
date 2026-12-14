@@ -42,5 +42,35 @@ Interpret last completed milestone: `input=... dedup=...` means the Kafka read/d
 - Preserve all HDFS streaming checkpoints and Cassandra rows. Never clear them to address memory pressure.
 - Do not run multiple copies of the GPS streaming job at once against the same checkpoint.
 - Changing the Spark image is not necessary for these mounted `.py` sources; the earlier NumPy/SciPy image fix must remain installed.
-- `maxOffsetsPerTrigger=500` is a **per-micro-batch cap, not a throughput guarantee**. Compare Kafka offset growth and successful GPS commit rate; if GPS ingestion exceeds processing, backlog grows and the dashboard may remain stale even if the pipeline is stable. Increase the cap only after measured end-to-end performance and RAM allow it.
-- Without a live Docker/Spark/Cassandra environment, the patch cannot be treated as a verified resolution of the memory bottleneck. Future work may require a truly incremental, checkpointed per-vehicle state store, preserving exact offline/online feature semantics and late-event handling.
+- `maxOffsetsPerTrigger` is a **per-micro-batch cap, not a throughput guarantee**. Compare Kafka offset growth and successful GPS commit rate; if GPS ingestion exceeds processing, backlog grows and the dashboard may remain stale even if the pipeline is stable.
+
+## Live measurement (2026-12-14)
+
+Measured on the collection PC (WSL2, 9.7 GiB RAM + 8 GiB swap) at about 19:15-19:42, with
+about 4500-5400 GPS records per minute from Kafka and the 15-minute `ztm_spark_batch` running at the
+same time. The offline stack used about 4 GiB RAM. Commit `2fa8f8d` (timetable filtered to the
+trips of the micro-batch) was included.
+
+| Settings (`maxOffsets` / trigger / driver / mem limit / history cache) | GPS rows per batch | `GTFS ready` | `features ready` | whole batch | streaming RAM | keeps up with Kafka |
+|---|---:|---:|---:|---:|---:|---|
+| 500 / 30 s / 1200m / 2 GiB / off | 400-430 | 1.6-1.9 s | 19-25 s | 27-30 s | 1.91 GiB | no, max ~1000 rec/min |
+| 4000 / 60 s / 1200m / 2 GiB / off | 2700-3100 | 2.3-2.5 s | 50-51 s | 58-61 s | 1.98 GiB | no |
+| 4000 / 60 s / 1200m / 2 GiB / on | 2900-3200 | 1.8-2.9 s | 10-13.5 s | 17-23 s | 1.97 GiB | no, cap 4000/min is too low |
+| 3000 / 30 s / 900m / 1.5 GiB / on | 1800-2400 | 1.9-2.2 s | 13-14 s | 20-25 s | 1.42 GiB | yes, up to 6000 rec/min |
+
+The first batch after a start is slower (cold start, 34-41 s). Cassandra used about 1.2 GiB with
+`CASSANDRA_HEAP=512M`.
+
+Conclusions:
+
+- After `2fa8f8d` the timetable step takes only about 2 s, so it is no longer the bottleneck.
+- The old cap of 500 records per 30 s cannot keep up with the live traffic.
+- With the history cache and 3000 records per 30 s the stream keeps up with Kafka. Only when a
+  batch overlaps with `ztm_spark_batch` one micro-batch can take about 36 s.
+- The old driver memory (2500m, 4g limit) was too high. 1200m (2g limit) works well and 900m
+  (1536m limit) also works without OOM.
+
+The new defaults are: `STREAM_MAX_OFFSETS_PER_TRIGGER=3000`, `STREAM_TRIGGER="30 seconds"`,
+`STREAM_DRIVER_MEMORY=1200m`, `STREAM_MEM_LIMIT=2g`, `ONLINE_HISTORY_CACHE=true`,
+`ONLINE_HISTORY_CACHE_MAX_BATCH_ROWS=5000`, `CASSANDRA_HEAP=512M`, `CASSANDRA_HEAP_NEW=128M`,
+`CASSANDRA_MEM_LIMIT=1536m`.
