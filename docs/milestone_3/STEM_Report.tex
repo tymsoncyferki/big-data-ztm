@@ -74,6 +74,13 @@ The main business assumptions from PM2 did not change. The changes below are mos
 In PM2 the batch pipeline was started every 15 minutes by a simple Python loop. We have replaced it with Apache Airflow (DAG \texttt{ztm\_spark\_batch}). 
 It is a proper big data solution that gives us retries after failures, a history of runs and a web UI.
 
+\subsection{Incremental computation of the history}
+
+In PM2 the historical statistics were planned as an aggregation over all collected stop visits. Reading the whole history every
+night would take longer every day, so the statistics are now computed incrementally. Every night our system processes
+the last two service days into daily partial sums. The tables for the
+dashboard are then built by adding these sums, without going back to the raw visits. The details are in Section~\ref{sec:historical}.
+
 \section{Description}
 
 The goal of the project is to build a system that shows current delays in Warsaw's public transport, how they will change in the near future, and how these delays depend on weather and air conditions. The system will collect live positions of buses and trams, timetables, weather data and air quality data published by the city. By comparing the real position of a vehicle with its timetable we can calculate its delay. Then this information is combined with current weather and used both for live monitoring and for training a machine learning model that predicts delays.
@@ -556,6 +563,7 @@ source rather than a stream.
 \end{figure}
 
 \subsection{Machine-learning data set (\texttt{ml\_dataset})}
+\label{sec:ml-dataset}
 
 The ML data set is saved as Parquet and partitioned by date (UTC). It has 44 columns and one row per vehicle, trip and minute.
 Each row describes one vehicle: its position, its delay history, the weather and air quality from the nearest stations in the same minute
@@ -776,7 +784,61 @@ The streaming branch publishes individual JSON records to the Kafka topics \text
 \section{Data Preprocessing}
 \label{sec:preprocessing}
 
-\todo{final description of the preprocessing: cleaning (Raw to Cleaned), stop visits and delays, ml\_dataset features, handling missing values, filtering and aggregation, feature selection (FEATURE\_VERSION 2), same functions used in batch and stream. Mention changes compared to PM2}
+All preprocessing is done with Spark in the batch layer. The pipeline is started every 15 minutes by the Airflow DAG
+\texttt{ztm\_spark\_batch}. It cleans the new raw data, prepares the timetable and, at most every 12 hours, rebuilds the stop
+visits and the ML data set for the last two days.
+
+\subsection{Cleaning (Raw to Cleaned)}
+
+The script \path{spark/batch/clean_raw.py} reads only the new JSON files from HDFS Raw. The files that were already processed
+are saved in a manifest, so no file is cleaned twice. For every source the following steps are done:
+\begin{itemize}
+  \item records without a key (trip and vehicle for GPS, station name for weather and air quality), without a time or with
+  wrong coordinates are removed,
+  \item the weather and air quality times are given in Warsaw local time and are converted to UTC,
+  \item duplicates are removed by the key of the record (trip, vehicle and time for GPS, station and time for weather, station,
+  parameter and time for air quality). If the same record is in a few files, the one from the latest file is kept,
+  \item the GPS bearing is converted to the range 0-360, weather values that are not numbers are set to empty and negative air
+  quality values are removed (except temperature),
+  \item the station identifier is a hash of the station name, so it is the same in batch and in the stream.
+\end{itemize}
+The result is saved as Parquet with Snappy compression, partitioned by the UTC date, in
+\path{/data/cleaned/*_observations}. Only the dates that got new records are replaced: the new records are merged with the
+existing ones, deduplicated again and the partition is swapped. The GTFS archive is cleaned by
+\path{spark/batch/clean_gtfs.py}. Only the documented columns are kept, with fixed types, and every feed is saved as a
+separate version in \path{/data/cleaned/gtfs_*/feed_version=...}.
+
+\subsection{Stop visits and delays}
+
+Stop visits are the base for the EDA, the historical statistics and the ML data set. They are computed in
+\path{spark/ml/delay_estimation.py}. For every service date the GTFS feed that was valid on that day is used. A stop visit is
+the GPS ping closest to a stop of the trip, not further than 75 m (if the vehicle stands at the stop, the last ping before it
+leaves). The delay is the time of the visit minus the planned departure from the timetable. Visits with a delay larger than
+2 hours are removed, because they are wrong matches. The visits are saved in \path{/data/enriched/stop_visits}, partitioned by
+date.
+
+\subsection{ML data set and features}
+
+The ML data set is built from the GPS pings, stop visits, weather and air quality, as described in
+Section~\ref{sec:ml-dataset}. The pings are sampled to one row per vehicle per minute. Weather and air quality values are taken
+from the nearest station, and values outside of physical ranges (for example air temperature above 60\,\textdegree C) are set
+to empty. The precipitation field is turned into precipitation yes/no. For three weather stations with a constant offset of
+the sensor (Torwar, Płochocińska, Siekierkowska) a higher threshold is used, as found in the EDA (Section~\ref{sec:eda}).
+
+The model uses a fixed list of features defined in \path{spark/ml/model_contract.py} (\texttt{FEATURE\_VERSION = 2}). The
+same function \texttt{prepare\_features} prepares the features for training and for prediction in the stream. Missing values are
+replaced with default values and marked with the flags \texttt{weather\_missing}, \texttt{air\_missing} and
+\texttt{last\_delay\_known}. A model trained on a different feature version is not used for prediction.
+
+\subsection{Same functions in batch and stream}
+
+The streaming job imports the same functions as the batch (stop visit detection, motion features, joining the weather and
+air quality). Because of that the delay and the features have the same definition in both layers.
+
+\subsection{Aggregation}
+
+The historical statistics are computed from the stop visits as daily partial sums per route, route and hour and stop, and then
+added up for the dashboard. This is described in Section~\ref{sec:historical}.
 
 \section{System Architecture}
 \label{sec:system-architecture}
@@ -947,15 +1009,59 @@ All sources are delayed by 15 minutes by the simulator, so the stream shows the 
 
 \subsection{Presentation of results to end users}
 
-The results will be shown in a Streamlit dashboard for passengers, dispatchers and analysts. Live panels read data from
-Cassandra, historical panels read batch aggregates that are also exported to Cassandra. The dashboard will have:
+The results are shown in a Streamlit dashboard that reads all data from Cassandra. It has four tabs:
 \begin{itemize}
-  \item a map with vehicles coloured by their current delay, filters by line and stop, and current weather and air quality,
-  \item predicted delays for the selected line and a list of lines and areas where the predicted delay is above a chosen threshold,
-  \item historical statistics: KPIs (share of on time, late and very late visits, buses vs trams), daily trend of the city
-  with the daily weather, ranking of routes, ranking and map of stops and the hour profile of a selected route,
-  \item model quality metrics compared with the baselines.
+  \item \textbf{GPS Vehicles}: a map with the current positions of the vehicles from the last hour, a filter by route and a
+  table with the delay near a stop and the predicted delay of each vehicle,
+  \item \textbf{ML Predictions}: the predicted delay about 10 minutes ahead for each vehicle, together with the model version
+  and the status of the prediction,
+  \item \textbf{Weather \& Air Quality}: the latest measurements from the weather stations and the air quality stations,
+  \item \textbf{Delay History}: the historical statistics computed in the batch layer.
 \end{itemize}
+
+\todo{live panel, ML predictions, weather and air quality panel}
+
+\textit{Delay History} tab. It has four parts:
+\begin{itemize}
+  \item \textbf{Overview}: KPIs for the whole period, which are the mean delay and the share of on time, late and very late
+  visits (Figure~\ref{fig:dash-overview}),
+  \item \textbf{Daily trend}: the mean delay of the city for every day, with the chosen weather value on the second axis. Days
+  with gaps in the data are marked as incomplete (Figure~\ref{fig:dash-trend}),
+  \item \textbf{Routes}: the ranking of the most delayed routes and the hour profile of a selected route, separately for
+  weekdays and weekends (Figure~\ref{fig:dash-routes}),
+  \item \textbf{Stops}: the ranking of the most delayed stops and a map of stops coloured by the mean delay
+  (Figure~\ref{fig:dash-stops}).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{dashboard/overview.png}
+\caption{Overview with the KPIs.}
+\label{fig:dash-overview}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{dashboard/daily_trend.png}
+\caption{Daily trend of the mean delay with the share of precipitation.}
+\label{fig:dash-trend}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}
+  \includegraphics[width=\linewidth]{dashboard/routes.png}
+  \caption{Routes.}
+  \label{fig:dash-routes}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.49\linewidth}
+  \includegraphics[width=\linewidth]{dashboard/stops.png}
+  \caption{Stops.}
+  \label{fig:dash-stops}
+\end{subfigure}
+\caption{Ranking of routes with the hour profile of route 178, ranking and map of stops.}
+\end{figure}
 
 \section{Project Planning}
 
