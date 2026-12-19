@@ -50,3 +50,5 @@ check_gps_refresh.py
 /milestone_*/STEM_Report.*
 !/milestone_*/STEM_Report.pdf
 !/milestone_*/STEM_Report.tex
+/dashboard-analysis-report/
+/milestone 1/
