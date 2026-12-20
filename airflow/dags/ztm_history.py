@@ -20,7 +20,7 @@ with DAG(
     load_history = DockerOperator(
         task_id="load_history",
         image="big-data-ztm-batch:latest",
-        command=["bash", "-c", "exec bash /opt/project/scripts/run-history.sh"],
+        command=["bash", "-c", "exec bash /opt/project/scripts/run-history.sh --window-days 28"],
         docker_url="unix://var/run/docker.sock",
         network_mode="big-data-ztm_default",
         mounts=[Mount(source="big-data-ztm_batch_lock", target="/var/lock/ztm", type="volume")],
