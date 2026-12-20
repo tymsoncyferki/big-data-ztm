@@ -90,7 +90,7 @@ result column also points to the figures in the Appendix.
 \endhead
 \multicolumn{5}{|l|}{\textit{Functional tests - historical statistics}} \\
 \hline
-H1 & Historical aggregates saved in HDFS and Cassandra &
+F1 & Historical aggregates saved in HDFS and Cassandra &
 1. Run the Airflow DAG \texttt{ztm\_history\_aggregation} \newline
 2. Check the status of the task \texttt{load\_history} \newline
 3. List the partial sums in \texttt{/data/aggregated/history\_*} in HDFS \newline
@@ -99,7 +99,7 @@ Task finished with success, partitions for the last service days in HDFS, rows f
 \texttt{city\_daily\_delays} and filled ranking tables &
 Pass. Task \texttt{load\_history} finished with success; HDFS partitions up to 2026-12-19 and Cassandra history tables filled (35 days, 322 routes, 6924 stops). \newline Fig.~\ref{fig:h1-airflow}, \ref{fig:h1-log} \\
 \hline
-H2 & Historical statistics shown in the dashboard &
+F2 & Historical statistics shown in the dashboard &
 1. Open the Delay History tab in the dashboard \newline
 2. Check the Overview, Daily trend, Routes and Stops parts &
 KPIs, daily trend with weather, ranking of routes with the hour profile and ranking and map of stops are shown,
@@ -117,11 +117,11 @@ Pass. All parts show data from Cassandra. \newline Fig.~\ref{fig:h2-overview}, \
 \newpage
 \section{Appendix}\label{sec:appendix}
 
-\subsection*{H1 - Historical aggregates in HDFS and Cassandra}
+\subsection*{F1 - Historical aggregates in HDFS and Cassandra}
 \evidimg{img/h1_airflow.png}{Run of the DAG \texttt{ztm\_history\_aggregation} in Airflow}{fig:h1-airflow}
 \evidlog{h1_history.txt}{Partial sums in HDFS and history tables in Cassandra}{fig:h1-log}
 
-\subsection*{H2 - Delay History tab}
+\subsection*{F2 - Delay History tab}
 \evidimg{../dashboard/overview.png}{Overview with the KPIs}{fig:h2-overview}
 \evidimg{../dashboard/daily_trend.png}{Daily trend of the mean delay with the share of precipitation}{fig:h2-trend}
 \evidimg{../dashboard/routes.png}{Ranking of routes and the hour profile of a route}{fig:h2-routes}
