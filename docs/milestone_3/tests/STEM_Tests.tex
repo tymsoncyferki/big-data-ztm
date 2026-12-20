@@ -21,7 +21,7 @@
                  {ó}{{\'o}}1 {ś}{{\'s}}1 {ź}{{\'z}}1 {ż}{{\.z}}1
                  {Ą}{{\k{A}}}1 {Ć}{{\'C}}1 {Ę}{{\k{E}}}1 {Ł}{{\L}}1 {Ń}{{\'N}}1
                  {Ó}{{\'O}}1 {Ś}{{\'S}}1 {Ź}{{\'Z}}1 {Ż}{{\.Z}}1 {°}{{\textdegree}}1
-                 {µ}{{$\mu$}}1 {³}{{$^3$}}1}
+                 {µ}{{$\mu$}}1 {³}{{$^3$}}1 {„}{{,,}}1 {”}{{''}}1}
 
 % Evidence helpers: show a red placeholder until the file exists.
 % \evidimg{path to the image}{caption}{label}
@@ -97,7 +97,7 @@ H1 & Historical aggregates saved in HDFS and Cassandra &
 4. Read the history tables in Cassandra &
 Task finished with success, partitions for the last service days in HDFS, rows for the last days in
 \texttt{city\_daily\_delays} and filled ranking tables &
-\todo{run on the collection PC} \\
+Pass. Task \texttt{load\_history} finished with success; HDFS partitions up to 2026-12-19 and Cassandra history tables filled (35 days, 322 routes, 6924 stops). \newline Fig.~\ref{fig:h1-airflow}, \ref{fig:h1-log} \\
 \hline
 H2 & Historical statistics shown in the dashboard &
 1. Open the Delay History tab in the dashboard \newline
