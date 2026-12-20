@@ -179,14 +179,15 @@ def stable_cap(frame: DataFrame, max_rows: int) -> tuple[DataFrame, int]:
 # --------------------------------------------------------------------------- #
 # 5. Model
 # --------------------------------------------------------------------------- #
-def build_pipeline() -> Pipeline:
-    """VectorAssembler packs the 35 features into one vector, the GBT learns the
+def build_pipeline(params: dict | None = None, features: list[str] | None = None) -> Pipeline:
+    """VectorAssembler packs the features into one vector, the GBT learns the
     future delay from it. The output column 'prediction' (seconds) is what the
-    streaming job reads."""
-    assembler = VectorAssembler(inputCols=list(VECTOR_COLUMNS), outputCol="features",
+    streaming job reads. Defaults (GBT_PARAMS, all 35 features) are what the
+    nightly run uses; the notebook passes other values for the grid / ablation."""
+    assembler = VectorAssembler(inputCols=list(features or VECTOR_COLUMNS), outputCol="features",
                                 handleInvalid="error")
     gbt = GBTRegressor(labelCol=TARGET, featuresCol="features", predictionCol="prediction",
-                       seed=SEED, **GBT_PARAMS)
+                       seed=SEED, **(params or GBT_PARAMS))
     return Pipeline(stages=[assembler, gbt])
 
 
