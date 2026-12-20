@@ -564,7 +564,7 @@ source rather than a stream.
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{conceptual_data_model.png}
+    \includegraphics[width=\textwidth]{figures/conceptual_data_model.png}
     \caption{Conceptual data model illustrating relationships between source datasets
     using temporal and spatial associations.}
     \label{fig:conceptual-model}
@@ -909,11 +909,11 @@ added up for the dashboard. This is described in Section~\ref{sec:historical}.
 The solution uses open-source technologies deployed with Docker Compose.
 It follows the Lambda Architecture, with a batch path for archived data and a speed path for incoming events.
 Both paths are designed to provide results through a common serving layer.
-Figure~\ref{fig:ztm-lambda-architecture} presents the components and the main data flows, \todo{update the diagram (Airflow, final Cassandra tables, model registry)}
+Figure~\ref{fig:ztm-lambda-architecture} presents the components and the main data flows,
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=\linewidth]{lambda_architecture.png}
+    \includegraphics[width=\linewidth]{figures/lambda_architecture.png}
     \caption{Lambda Architecture for Warsaw public transport data, showing implemented and planned components.}
     \label{fig:ztm-lambda-architecture}
 \end{figure}
@@ -977,11 +977,17 @@ partial sums are saved in HDFS and then added up and written to Cassandra (Secti
 
 \subsection{Speed Layer}
 
-\todo{rewrite from planned to implemented}
+The Speed Layer is implemented using Apache Spark Structured Streaming. It continuously processes GPS, weather, and air quality observations received from three separate Apache Kafka topics. Each stream operates independently and processes incoming records in micro-batches, triggered every 30 seconds by default. Checkpoints are maintained in HDFS, allowing processing to resume after application restarts.
 
-Spark Structured Streaming will consume GPS, weather and air quality events from Kafka. It will validate and preprocess incoming records, align their timestamps and combine vehicle positions with environmental measurements and the timetable reference prepared by the Batch Layer. This will allow Spark to estimate current delays and prepare the features required by the prediction model.
+Incoming records are parsed, validated, and transformed into a consistent format. Invalid observations and duplicates are removed, while timestamps are standardised to UTC. Weather and air quality measurements are stored in dedicated Cassandra tables, where they are available for both the dashboard and GPS data enrichment.
 
-The application will load the trained model from HDFS and use it to predict vehicle delays. Current positions, environmental readings, estimated delays, predictions and real-time statistics will then be written to Cassandra.
+GPS observations are enriched with GTFS timetable information from the \texttt{schedule\_stops} dataset prepared by the Batch Layer. The streaming application uses the timetable corresponding to each service date to identify vehicle routes and nearby scheduled stops. This allows approximate deviations from planned departure times to be calculated.
+
+For delay prediction, Spark combines current GPS observations with approximately 20 minutes of historical vehicle data. Previous observations are initially retrieved from Cassandra and subsequently maintained in a cache, reducing repeated database reads during consecutive micro-batches. Weather and air quality measurements are also retrieved from Cassandra and incorporated into the current observations. The resulting data is processed using the shared feature engineering functions described earlier in the report.
+
+The streaming application loads the trained prediction model from HDFS and uses the prepared features to predict vehicle delays approximately 10 minutes ahead. Missing environmental measurements do not prevent prediction, as the model can handle incomplete observations. If the trained model is unavailable, GPS observations are still processed and stored without predictions.
+
+The processed GPS observations, estimated delays, predictions, and corresponding model information are written to Cassandra. Together with the environmental measurements, these results provide the data used by the Streamlit dashboard.
 
 \subsection{Serving Layer}
 
@@ -1296,7 +1302,7 @@ parameters, notebook with the model evaluation & Added: EDA of the ML data set, 
 Michał Szewczak & Refactoring of the dashboard into separate views and modules, new look and functionalities, tests of the dashboard & - \\
 \hline
 Sebastian Trojan & Airflow DAGs, Spark Structured Streaming with online features and inference, Cassandra schema,
-first version of the dashboard, model training and registry, first version of the history loading & - \\
+first version of the dashboard, model training and registry, first version of the history loading & Updated: architecture diagram, Speed Layer description. \\
 \hline
 Tymoteusz Urban & Batch EDA notebook, incremental history aggregates, Delay History tab in the dashboard, memory fixes,
 tuning of the streaming, running data collection & Added: Updates to PM2, EDA, Data Preprocessing, historical statistics, Project Planning; updated: System Architecture, analytical tasks, presentation of results; presentation slides \\

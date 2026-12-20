@@ -47,9 +47,9 @@ CLAUDE.md
 *:Zone.Identifier
 commands.md
 check_gps_refresh.py
-/milestone_*/STEM_Report.*
-!/milestone_*/STEM_Report.pdf
-!/milestone_*/STEM_Report.tex
+/docs/milestone_*/STEM_Report*
+!/docs/milestone_*/STEM_Report.pdf
+!/docs/milestone_*/STEM_Report.tex
 /dashboard-analysis-report/
 /milestone 1/
 ml_dataset
