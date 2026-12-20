@@ -72,7 +72,59 @@ the dashboard shows them correctly.
 
 \subsection{Evaluation of Machine Learning Models}
 
-\todo{evaluation of the models}
+The delay prediction model was evaluated in the notebook \texttt{notebooks/model\_ml.ipynb}. The data was split by time:
+training 18.11--1.12, validation 2.12--5.12 (used for all choices) and test 6.12--11.12 (used once at the end). The chosen
+model is a GBT with 100 trees of depth 6 on the 35 features of the model contract. It is compared with two baselines: no change
+(the delay stays as it is now) and predict zero (the vehicle will be on time). The model selection is described in the report;
+here the final results on the test period are shown.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Results on the test period (6--11 December, 6,657,431 rows), errors in minutes.}\label{tab:ml-test}
+\begin{tabular}{|l|r|r|r|}
+\hline
+\textbf{Predictor} & \textbf{MAE} & \textbf{RMSE} & \textbf{Bias} \\
+\hline
+Model (GBT, 100 trees, depth 6) & 1.75 & 3.48 & -0.32 \\
+No change & 2.20 & 4.57 & -1.68 \\
+Predict zero & 4.03 & 7.38 & -3.72 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Test MAE by scenario, in minutes.}\label{tab:ml-scenarios}
+\begin{tabular}{|l|l|r|r|r|r|r|}
+\hline
+\textbf{Scenario} & \textbf{Group} & \textbf{Rows} & \textbf{Model} & \textbf{No change} & \textbf{Zero} & \textbf{Bias} \\
+\hline
+Vehicle & bus & 5,134,478 & 1.95 & 2.45 & 4.64 & -0.41 \\
+ & tram & 1,522,953 & 1.08 & 1.35 & 1.97 & -0.04 \\
+\hline
+Day type & weekday & 5,845,504 & 1.83 & 2.28 & 4.31 & -0.35 \\
+ & weekend & 811,927 & 1.19 & 1.61 & 2.02 & -0.15 \\
+\hline
+Time & off-peak & 4,031,660 & 1.39 & 1.84 & 2.69 & -0.21 \\
+ & rush hour & 2,625,771 & 2.31 & 2.73 & 6.08 & -0.50 \\
+\hline
+Current delay & no history & 1,581,799 & 1.74 & 1.85 & 1.85 & -0.36 \\
+ & early ($<$ -1 min) & 328,876 & 1.68 & 7.84 & 1.86 & -0.25 \\
+ & on time (-1 to 3 min) & 3,267,604 & 1.26 & 1.57 & 2.13 & -0.17 \\
+ & late (3--10 min) & 1,060,816 & 1.78 & 2.38 & 7.18 & -0.18 \\
+ & very late ($>$ 10 min) & 418,336 & 5.56 & 3.44 & 20.85 & -1.83 \\
+\hline
+\end{tabular}
+\end{table}
+
+The model has a lower MAE than no change in 10 of 11 groups. The largest gain is for early vehicles, where no change fails,
+because very early delays are often stale. For rows without a delay history the gain is small, since the model can only use
+the time, the position and the line. For vehicles that are more than 10 minutes late the model is worse than no change and
+predicts too little delay; this group is 6\% of the rows, but adds about 8~s to the overall MAE. The model is better than no
+change on every test day, and in most hours; at 17--18 it is only about level with no change, and the night hours have too
+few rows to be reliable (Figure~\ref{fig:m5-dayhour}).
 
 \subsection{Test Cases}
 
@@ -107,10 +159,48 @@ days with gaps are marked as incomplete &
 Pass. All parts show data from Cassandra. \newline Fig.~\ref{fig:h2-overview}, \ref{fig:h2-trend},
 \ref{fig:h2-routes}, \ref{fig:h2-stops} \\
 \hline
+
+\multicolumn{5}{|l|}{\textit{Delay prediction model}} \\
+\hline
+M1 & Training script saves a new model version &
+1. Run \texttt{bash scripts/train-model.sh --mode mock} \newline
+2. Check the log and the saved \texttt{metadata.json} &
+Model trained and saved as a new version with \texttt{metadata.json} (metrics, both baselines, scenarios, feature importances), not activated without \texttt{--activate} &
+Pass. Version \texttt{mock-20261220T012610Z-99052511} saved, quality gate passed, not activated. \newline Fig.~\ref{fig:m1-log} \\
+\hline
+M2 & Model uses the feature contract &
+1. Compare \texttt{feature\_columns} and \texttt{feature\_version} in \texttt{metadata.json} with \texttt{model\_contract.py} &
+The same 35 features and \texttt{feature\_version} 2 &
+Pass. 35 features, version 2. \newline Fig.~\ref{fig:m1-log} \\
+\hline
+M3 & Evaluation uses the same data as the EDA &
+1. Run \texttt{notebooks/model\_ml.ipynb} \newline
+2. Compare the number of rows in the train, validation and test periods with \texttt{eda\_ml.ipynb} &
+The same numbers of rows in all three periods &
+Pass. 16,186,264 / 4,801,549 / 6,657,431 rows in both notebooks \\
+\hline
+M4 & Model better than the baselines on the test period &
+1. Train the chosen model on the training period \newline
+2. Predict all rows of the test period \newline
+3. Compute MAE and RMSE of the model and both baselines &
+MAE and RMSE lower than no change and predict zero &
+Pass. MAE 1.75 / RMSE 3.48 min, no change 2.20 / 4.57, predict zero 4.03 / 7.38. \newline Fig.~\ref{fig:m4-test} \\
+\hline
+M5 & Model better than no change in every scenario &
+1. Group the test predictions by vehicle type, day type, time of day and current delay \newline
+2. Compare the MAE of the model and no change in each group &
+Lower MAE than no change in every group &
+Fail for vehicles more than 10 min late (5.56 vs 3.44 min), pass in the other 10 groups. Known limitation. \newline Fig.~\ref{fig:m5-scenarios}, \ref{fig:m5-dayhour} \\
+\hline
+
 \end{longtable}
 \endgroup
 
 \subsection{Summary}
+
+The delay prediction model was evaluated on a separate test period of six days. It is better than both baselines overall
+(MAE 1.75 vs 2.20 minutes for no change) and in 10 of 11 scenarios. Test M5 failed for vehicles that are more than 10 minutes
+late, which is a known limitation and will be addressed in the next milestone.
 
 \todo{summary after all tests are done}
 
@@ -126,5 +216,13 @@ Pass. All parts show data from Cassandra. \newline Fig.~\ref{fig:h2-overview}, \
 \evidimg{../dashboard/daily_trend.png}{Daily trend of the mean delay with the share of precipitation}{fig:h2-trend}
 \evidimg{../dashboard/routes.png}{Ranking of routes and the hour profile of a route}{fig:h2-routes}
 \evidimg{../dashboard/stops.png}{Ranking and map of stops}{fig:h2-stops}
+
+\subsection*{M1, M2 - Training script in mock mode}
+\evidlog{m1_train_mock.txt}{Output of \texttt{train-model.sh --mode mock} (metadata of the saved model version)}{fig:m1-log}
+
+\subsection*{M3--M5 - Evaluation of the model}
+\evidimg{../ml/test_overall.png}{MAE, RMSE and bias of the model and the baselines on the test period}{fig:m4-test}
+\evidimg{../ml/test_scenarios.png}{Test MAE by scenario}{fig:m5-scenarios}
+\evidimg{../ml/test_day_hour.png}{Test MAE per day and per hour}{fig:m5-dayhour}
 
 \end{document}

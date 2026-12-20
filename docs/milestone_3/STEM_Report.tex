@@ -81,6 +81,13 @@ night would take longer every day, so the statistics are now computed incrementa
 the last two service days into daily partial sums. The tables for the
 dashboard are then built by adding these sums, without going back to the raw visits. The details are in Section~\ref{sec:historical}.
 
+\subsection{Delay prediction model}
+
+In PM2 the prediction model was only planned. It is now trained every night by \path{spark/ml/train_model.py} and saved in a
+model registry in HDFS, from which the streaming job loads it (Section~\ref{sec:system-architecture}). The training script was
+extended in this milestone: it skips the first incomplete days of the collection, computes the no-change baseline, the bias
+and the results by scenario, and saves them together with the most important features in the metadata of every model version.
+
 \section{Description}
 
 The goal of the project is to build a system that shows current delays in Warsaw's public transport, how they will change in the near future, and how these delays depend on weather and air quality. The system will collect live positions of buses and trams, timetables, weather data and air quality data published by the city. By comparing the real position of a vehicle with its timetable we can calculate its delay. Then this information is combined with current weather and used both for live monitoring and for training a machine learning model that predicts delays.
@@ -380,6 +387,7 @@ It turned out that about half of the raw records are duplicates - this could mea
 Duplicates are removed in cleaning. About 3\% of consecutive positions give a speed above 120 km/h (GPS jumps), so they are filtered out when computing speed features.
 
 \subsection{Weather}
+\label{sec:eda-weather}
 
 Weather data comes from the city weather stations, which measure air and road temperature, humidity, wind and precipitation.
 The measurements are updated only about every 10 minutes, which is too rare to treat them as a real stream.
@@ -711,7 +719,6 @@ along the trip (Figure~\ref{fig:eda-trip}), which is useful for the prediction m
 \end{figure}
 
 \subsection{Weather}
-\label{sec:eda-weather}
 
 For every day we compared the delay with the mean air temperature, the minimal road temperature and the share of measurements
 with precipitation (Figure~\ref{fig:eda-weather}). The precipitation field is not described in the API documentation, so we use
@@ -737,7 +744,62 @@ Finally, for the dashboard we chose: KPIs (on time, late and very late visits), 
 ranking of routes, ranking and map of stops and the hour profile of a route. 
 More detailed aggregates (for example stop x hour) were rejected, because many groups would have too few visits.
 
-\todo{EDA of ml\_dataset (Emil): features vs target, more advanced weather analysis and air quality}
+\subsection{EDA of the ML data set}
+\label{sec:eda-ml}
+
+The EDA of the ML data set was done in the notebook \path{notebooks/eda_ml.ipynb} with DuckDB on the whole data set exported
+from HDFS (27 days, 15.11--11.12, 42.3 million rows). The days 15--17 November were left out, because the collection was
+still starting (much fewer rows than on a normal day), so 24 days with 27.6 million usable rows (with a target within
+$\pm$2 hours) were analysed. About 70\% of the rows have a target; rows near the end of a trip mostly have none.
+
+\textbf{Baselines.} The no-change baseline (the delay 10 minutes later equals the current delay) has MAE 2.04 and RMSE 4.32
+minutes, 41\% lower MAE than predict zero (3.46 and 6.44 minutes). It is better than predict zero in almost all groups, but
+it fails for vehicles that are more than 1 minute early (5\% of the rows, MAE 7.34 vs 1.69 minutes). Very early delays are
+often stale: their median age is 9.7 minutes, compared with 1.3--1.7 minutes for other rows, and they come mostly from the
+start of a trip.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{ml/eda_baselines_scenarios.png}
+\caption{MAE of the two baselines by scenario (24 days). No change is better than predict zero in all groups except
+early vehicles.}
+\label{fig:eda-ml-baselines}
+\end{figure}
+
+\textbf{Drift of the delay.} Small and medium delays grow on average: a vehicle 5 minutes late is on average 7.2 minutes late
+10 minutes later, 10 minutes becomes 13.0 and 15 minutes becomes 18.3. Early vehicles move back towards zero. This drift is not
+linear, which is a good case for a tree model. The delay also grows along the trip by about 1.1--1.3 minutes per 10 minutes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\linewidth]{ml/eda_drift.png}
+\caption{Mean delay about 10 minutes later for every current delay (1-minute bins; the first and last bins also contain
+all smaller and larger values). The dashed line is the no-change prediction.}
+\label{fig:eda-ml-drift}
+\end{figure}
+
+\textbf{Groups.} The errors are higher for buses than for trams (no-change MAE 2.26 vs 1.30 minutes), in the rush hours than
+off-peak (2.49 vs 1.77) and on weekdays than on weekends (2.13 vs 1.62). The 319 lines differ a lot: the most delayed lines
+are all buses, the most punctual mostly trams.
+
+\textbf{Missing values and weather.} 24\% of the rows have no delay history yet (no stop passed on the trip), weather and
+air quality values are missing in only 0.05--0.15\% of the rows. The precipitation values are on an undocumented 0--100 scale
+and three stations have a constant offset (Section~\ref{sec:eda}); in the exported data set \texttt{is\_raining} is true for
+62\% of the rows and still for 50\% at -5\,\textdegree C or colder, so the flag is not reliable. The differences of the delay
+between weather classes are small and mixed with the time and place, so the effect of the weather has to be checked with the
+model itself.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{ml/eda_precipitation.png}
+\caption{Distribution of the precipitation values (log scale). Besides 0 there are constant offsets of three stations
+(0.7--1.6) and plateaus up to 100, so the values are not in mm/h.}
+\label{fig:eda-ml-precip}
+\end{figure}
+
+\textbf{Split for the model.} Based on the EDA a split by time was chosen: training 18.11--1.12 (59\% of the rows), validation
+2.12--5.12 (17\%) and test 6.12--11.12 (24\%). December is harder than November (mean delay 3.7 vs 2.7 minutes), which has to be
+remembered when the results are compared.
 
 \section{Data Acquisition and Transformation}
 \label{sec:data-acquisition-transformation}
@@ -888,7 +950,27 @@ ztm\_history\_aggregation & every day 4:30 & load\_history (historical statistic
 \end{tabular}
 \end{table}
 
-\todo{Emil: training of the delay model and the model registry in HDFS (versions, metadata.json, active.json, activation rule)}
+\textbf{Training of the delay model.} The model is trained by \path{spark/ml/train_model.py}, started by the DAG
+\texttt{ztm\_model\_retraining} (or manually with \path{scripts/train-model.sh}). The script reads the labelled rows of the
+ML data set from 18 November on (the first days of the collection were incomplete) and keeps at most the last 30 days.
+They are split by time: with 30 complete days the first 28 are used for training and the last 2 for validation, otherwise
+the last 20\% of the time is used for validation. There is a 15-minute gap between the two parts, because the target lies
+10--15 minutes in the future. A repeatable sample of at most \texttt{MODEL\_MAX\_ROWS} rows (80\% for training) is taken,
+the features are prepared with \texttt{prepare\_features} and a pipeline of \texttt{VectorAssembler} and
+\texttt{GBTRegressor} (15 trees, depth 4) is trained.
+
+\textbf{Model registry.} Every trained model is saved in HDFS as a new version in
+\path{/data/models/delay_prediction/versions/<version>/}, which is never changed later. Next to the pipeline a
+\texttt{metadata.json} file is saved with the feature list and feature version, the training and validation period, the
+number of rows, MAE, RMSE and bias on validation, the same metrics for both baselines, the results by scenario (bus/tram,
+weekday/weekend, rush hour, current delay) and the most important features. The active model is pointed to by
+\path{/data/models/delay_prediction/active.json}.
+
+\textbf{Activation rule.} A new model is written to \texttt{active.json} only if the script is started with
+\texttt{--activate} and the model passes the quality gate: its validation MAE must be lower than predict zero (and, with an
+option, also lower than no change), and if a model with the same feature version is already active and was not trained on the
+validation period, the new model must have a lower MAE than it on the same rows. The streaming job reads
+\texttt{active.json}, loads a new version when it changes and checks that its feature list matches the feature contract.
 
 The historical delay statistics are computed by the \texttt{ztm\_history\_aggregation} DAG from the stop visits. Daily
 partial sums are saved in HDFS and then added up and written to Cassandra (Section~\ref{sec:historical}).
@@ -934,7 +1016,7 @@ delays, the delay predictions, the weather and air quality, and the delay histor
 \hline
 Delay of each vehicle at stops & Descriptive & Batch (history), stream (current) & stop\_visits, schedule\_stops & Implemented \\
 \hline
-Delay prediction about 10 minutes ahead & Regression & Batch training, stream prediction & ml\_dataset & Data set and baselines implemented, model planned \\
+Delay prediction about 10 minutes ahead & Regression & Batch training, stream prediction & ml\_dataset & Implemented \\
 \hline
 Alerts for lines and areas with high predicted delay & Threshold on predictions & Dashboard & Model output & Implemented \\
 \hline
@@ -950,19 +1032,16 @@ Reference models (no change, predict zero) & Baselines & Batch & ml\_dataset & I
 \subsection{Delay prediction}
 
 The task is a regression of target\_delay\_s, which is the delay of a vehicle at the first stop visited 10-15 minutes after
-the current time. It is predicted from the 30 independent features from Table~\ref{tab:ml}. Only rows with a target are used.
+the current time. It is predicted from the 35 features of the model contract (Section~\ref{sec:preprocessing}). Only rows with a target are used.
 Features that are not known in real time (like target\_horizon\_s) are not used, so the same model can later be used in the
 speed layer.
 
-\todo{Emil: rewrite from planned to implemented}
-
-We plan to use linear regression from Spark MLlib as a simple reference and gradient-boosted trees as the main model.
-The best model will be saved in HDFS for the speed layer.
-
-The models will be evaluated with MAE and RMSE. The data will be split by time: earlier days for training and the latest days
-for testing, so that no information from the future gets into training. The model has to beat two baselines: no change
-(prediction equals last\_delay\_s) and predict zero (the vehicle is on time). The MAE of both baselines is already computed
-for every build of the data set.
+The main model is a gradient-boosted trees regressor (\texttt{GBTRegressor}) from Spark MLlib, with a linear regression as a
+simple reference. The model is trained in batch by \path{spark/ml/train_model.py} and saved in HDFS, and the streaming job
+loads the active version and predicts the delay of every vehicle (Section~\ref{sec:system-architecture}). The models are
+evaluated with MAE, RMSE and bias on data split by time, so that no information from the future gets into training. Every
+model is compared with two baselines: no change (prediction equals the current delay) and predict zero (the vehicle is on
+time). The evaluation is described in the subsection Model evaluation below.
 
 \subsection{Historical statistics and weather impact}
 \label{sec:historical}
@@ -1043,7 +1122,77 @@ All sources are delayed by 15 minutes by the simulator, so the stream shows the 
 
 \subsection{Model evaluation}
 
-\todo{GBTRegressor (maxIter=15, maxDepth=4) on FEATURE\_VERSION 2, chronological split, MAE and RMSE compared with the zero and no-change baselines, results for different scenarios (e.g. bus vs tram, rush hour, rain), activation rule of a new model}
+The models were compared in the notebook \path{notebooks/model_ml.ipynb} on the ML data set exported from HDFS. The data was split by time: training 18.11--1.12 (14 days, 16.2 million
+rows), validation 2.12--5.12 (4.8 million rows) and test 6.12--11.12 (6.7 million rows). All choices (model type,
+hyperparameters, features) were made on a random sample of 500 thousand validation rows, the models were trained on a
+random sample of 500 thousand training rows, and the test period was used once, at the end, on all its rows.
+The same feature preparation (\texttt{prepare\_features}, 35 features), pipeline and metric functions as in
+\path{spark/ml/train_model.py} were used, so the results describe the models that can run in the speed layer.
+The models were evaluated with MAE, RMSE and bias (mean of prediction minus actual delay; below 0 the model predicts too
+little delay).
+
+\textbf{Model selection.} Table~\ref{tab:model-valid} compares the models on the validation sample. The production GBT
+(15 trees, depth 4) has about 16\% lower MAE than the no-change baseline. A linear regression on the same features has a
+slightly higher MAE, but a lower RMSE than all GBTs, so it seems to handle the largest delays better. In a small grid
+(15--100 trees, depth 4 and 6, step 0.1) more and deeper trees helped, with diminishing returns
+(Figure~\ref{fig:model-grid}). The best setting, 100 trees of depth 6, has about 5~s lower MAE than the production
+setting, at about 5 times the training time.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Models on the validation sample (2--5 December, 500 thousand rows), errors in minutes.}\label{tab:model-valid}
+\begin{tabular}{|l|r|r|r|}
+\hline
+\textbf{Model} & \textbf{MAE} & \textbf{RMSE} & \textbf{Bias} \\
+\hline
+Predict zero (baseline) & 3.99 & 7.47 & -3.65 \\
+No change (baseline) & 2.22 & 4.77 & -1.68 \\
+Linear regression & 1.90 & 3.56 & -0.64 \\
+GBT, 15 trees, depth 4 (production) & 1.87 & 3.80 & -0.33 \\
+GBT, 100 trees, depth 6 (chosen) & 1.78 & 3.67 & -- \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{ml/grid_curves.png}
+\caption{Validation MAE and RMSE by number of trees for depth 4 and 6. The star is the production setting.}
+\label{fig:model-grid}
+\end{figure}
+
+\textbf{Weather features.} Removing \texttt{is\_raining} did not change the results, so the model does not seem to use
+the flag (the same information is in \texttt{precip\_intensity}). Removing all 17 weather and air quality features made
+practically no difference for the production GBT and a small improvement for the larger GBT (1.5~s lower MAE). The
+differences are small and come from one validation sample, but on this data the weather features do not improve the model.
+The final model still uses all 35 features, because the speed layer expects the full feature contract.
+
+\textbf{Test results.} On all 6.66 million rows of the test period the chosen GBT has MAE 1.75 and RMSE 3.48 minutes, about
+20\% lower MAE and 24\% lower RMSE than the no-change baseline (Figure~\ref{fig:model-test}). It is close to the validation
+result, so the choices made on the validation days carry over to new days. The model still predicts slightly too little
+delay (bias -0.32 min), probably because it was trained on calmer November days. It is better than no change on every
+test day and in 10 of 11 scenarios; the results by scenario are in the tests document. The main weakness are vehicles
+that are already more than 10 minutes late, where the model is worse than no change (MAE 5.56 vs 3.44 min).
+The current delay is by far the most important feature (42\% of the importance, Figure~\ref{fig:model-importance}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{ml/test_overall.png}
+\caption{MAE, RMSE and bias of the chosen model and the baselines on the test period (6--11 December).}
+\label{fig:model-test}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{ml/feature_importance.png}
+\caption{The 15 most important features of the chosen model.}
+\label{fig:model-importance}
+\end{figure}
+
+\textbf{Production.} The nightly training still uses the production setting (15 trees, depth 4), because the gain of the
+larger model is moderate and its training time on the cluster has not been checked yet. A new model is activated only if it
+passes the quality gate described in Section~\ref{sec:system-architecture}.
 
 \subsection{Presentation of results to end users}
 
@@ -1121,7 +1270,7 @@ and preparing the final deliverables:
 
 In this milestone AI was used to:
 \begin{itemize}
-    \item Write parts of the code (Spark jobs for the historical aggregates, ... \todo{add yours}), review and debug the system
+    \item Write parts of the code (Spark jobs for the historical aggregates, parts of the ML EDA and model evaluation notebooks, the extensions of the model training script, ... \todo{add yours}), review and debug the system
     \item Write initial versions of some report sections, structure the text, correct grammatical and linguistic errors, generate tables
 \end{itemize}
 
@@ -1142,7 +1291,7 @@ Table~\ref{tab:responsibilities} shows the work done by each team member in this
 \textbf{Team member} & \textbf{Code} & \textbf{Report} \\
 \hline
 Emil Łasocha & EDA of the ML data set, model training script with the no-change baseline and optional
-parameters, notebook with the model evaluation & - \\
+parameters, notebook with the model evaluation & Added: EDA of the ML data set, training of the delay model and model registry, delay prediction, model evaluation, evaluation of ML models in the tests document \\
 \hline
 Michał Szewczak & Refactoring of the dashboard into separate views and modules, new look and functionalities, tests of the dashboard & - \\
 \hline
@@ -1150,8 +1299,7 @@ Sebastian Trojan & Airflow DAGs, Spark Structured Streaming with online features
 first version of the dashboard, model training and registry, first version of the history loading & - \\
 \hline
 Tymoteusz Urban & Batch EDA notebook, incremental history aggregates, Delay History tab in the dashboard, memory fixes,
-tuning of the streaming, running data collection & Added: Updates to PM2, EDA, Data Preprocessing, historical statistics, Project Planning; 
-updated: System Architecture, analytical tasks, presentation of results; presentation slides \\
+tuning of the streaming, running data collection & Added: Updates to PM2, EDA, Data Preprocessing, historical statistics, Project Planning; updated: System Architecture, analytical tasks, presentation of results; presentation slides \\
 \hline
 \end{tabular}
 \end{table}
