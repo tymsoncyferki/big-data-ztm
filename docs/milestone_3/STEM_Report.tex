@@ -785,8 +785,8 @@ The streaming branch publishes individual JSON records to the Kafka topics \text
 \label{sec:preprocessing}
 
 All preprocessing is done with Spark in the batch layer. The pipeline is started every 15 minutes by the Airflow DAG
-\texttt{ztm\_spark\_batch}. It cleans the new raw data, prepares the timetable and, at most every 12 hours, rebuilds the stop
-visits and the ML data set for the last two days.
+\texttt{ztm\_spark\_batch}. It cleans the new raw data, prepares the timetable and every 12 hours rebuilds the stop
+visits and the ML data set for the last two days. 
 
 \subsection{Cleaning (Raw to Cleaned)}
 
@@ -867,7 +867,30 @@ The batch pipeline runs every 15 minutes. It reads new GPS, weather and air qual
 
 The pipeline also processes GTFS timetables and prepares the \texttt{schedule\_stops} reference dataset for Spark Structured Streaming. This dataset contains planned stop and departure information needed to process incoming GPS observations. It is checked during each batch cycle and updated when a new service date or GTFS version requires it. Each new version is written to a separate directory and then a small pointer file for the service date is switched to it, so streaming always reads a complete timetable and never one that is still being written. Separately, historical datasets for machine learning are prepared and refreshed no more often than every 12 hours.
 
-\todo{rewrite the layer descriptions below from planned to implemented, add Airflow DAGs, Cassandra tables and the model registry.} The delay prediction model will be trained and evaluated using Spark MLlib, then saved in HDFS for use by Spark Structured Streaming. In addition, historical delay statistics will be calculated and the aggregated results stored in Cassandra.
+All batch jobs are started by Apache Airflow. Every DAG runs the Spark job in the batch Docker image and all of them
+use one shared lock, so two Spark jobs never write to HDFS at the same time. Table~\ref{tab:dags} lists the DAGs.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Airflow DAGs.}\label{tab:dags}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{4cm}|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}p{7.4cm}|}
+\hline
+\textbf{DAG} & \textbf{Schedule (UTC)} & \textbf{Tasks} \\
+\hline
+ztm\_spark\_batch & every 15 min & spark\_batch (cleaning of new raw files), then ml\_refresh (schedule\_stops and ml\_dataset) \\
+\hline
+ztm\_model\_retraining & every day 3:00 & train\_model (training of the delay model) \\
+\hline
+ztm\_history\_aggregation & every day 4:30 & load\_history (historical statistics written to Cassandra) \\
+\hline
+\end{tabular}
+\end{table}
+
+\todo{Emil: training of the delay model and the model registry in HDFS (versions, metadata.json, active.json, activation rule)}
+
+The historical delay statistics are computed by the \texttt{ztm\_history\_aggregation} DAG from the stop visits. Daily
+partial sums are saved in HDFS and then added up and written to Cassandra (Section~\ref{sec:historical}).
 
 \subsection{Speed Layer}
 
@@ -877,11 +900,21 @@ The application will load the trained model from HDFS and use it to predict vehi
 
 \subsection{Serving Layer}
 
-Apache Cassandra will bring together current observations, delay estimates and predictions from the Speed Layer with historical aggregates produced by the Batch Layer. It will provide a common data source for the dashboard, supporting both live monitoring and analysis of past transport performance.
+Apache Cassandra (keyspace \texttt{ztm}) is the common data source for the dashboard. It keeps two groups of tables:
+\begin{itemize}
+  \item live tables written by the Speed Layer: \texttt{gps\_by\_hour} (vehicle positions with the current delay and
+  the predicted delay), \texttt{weather\_by\_hour} and \texttt{air\_by\_hour}. They are partitioned by hour and a shard
+  number, so one partition does not grow too much, and the rows are removed automatically after 2 days (TTL),
+  \item historical tables written by the Batch Layer: \texttt{city\_daily\_delays}, \texttt{route\_daily\_delays},
+  \texttt{route\_delays}, \texttt{route\_hour\_delays} and \texttt{stop\_delays} (Table~\ref{tab:history-tables}).
+  They have no TTL.
+\end{itemize}
+The tables are designed for the queries of the dashboard, so every view reads only one or a few partitions.
 
 \subsection{Consumption Layer}
 
-A Streamlit dashboard will query Cassandra to display current vehicle positions, environmental conditions, delay estimates and predictions alongside historical delay statistics.
+A Streamlit dashboard reads the data from Cassandra. It has separate views for the live vehicle positions with current
+delays, the delay predictions, the weather and air quality, and the delay history.
 
 \section{Analytical Module}
 \label{sec:analytics}
@@ -1063,24 +1096,21 @@ The results are shown in a Streamlit dashboard that reads all data from Cassandr
 \caption{Ranking of routes with the hour profile of route 178, ranking and map of stops.}
 \end{figure}
 
-\section{Project Planning}
-
-\todo{remaining tasks until the end of the project}
-
 \section{Use of Artificial Intelligence}
 
 In this milestone AI was used to:
 \begin{itemize}
-    \item Debug the system, propose solutions, write some of the scripts (bash, python, spark), create README
-    \item Structure and improve readability of the report, correct grammatical and linguistic errors, generate tables
+    \item Write parts of the code (Spark jobs for the historical aggregates, ... \todo{add yours}), review and debug the system
+    \item Write initial versions of some report sections, structure the text, correct grammatical and linguistic errors, generate tables
 \end{itemize}
-\todo{update for Milestone 3}
 
 Exemplary chat logs or instructions for AI can be found in the \texttt{docs/ai-logs} directory in the project repository.
 
 \section{Team Contributions}
 
-Table~\ref{tab:responsibilities} shows the work done by each team member in this milestone. \todo{fill in for Milestone 3}
+Table~\ref{tab:responsibilities} shows the work done by each team member in this milestone.
+
+\todo{add your work}
 
 \begin{table}[H]
 \centering
@@ -1088,15 +1118,19 @@ Table~\ref{tab:responsibilities} shows the work done by each team member in this
 \caption{Work done by team members in Milestone 3.}\label{tab:responsibilities}
 \begin{tabular}{|>{\raggedright\arraybackslash}p{2.2cm}|>{\raggedright\arraybackslash}p{6.6cm}|>{\raggedright\arraybackslash}p{4.6cm}|}
 \hline
-\textbf{Team member} & \textbf{Code} & \textbf{Report and tests} \\
+\textbf{Team member} & \textbf{Code} & \textbf{Report} \\
 \hline
-Emil Łasocha & - & - \\
+Emil Łasocha & EDA of the ML data set, model training script with the no-change baseline and optional
+parameters, notebook with the model evaluation & - \\
 \hline
-Michał Szewczak & - & - \\
+Michał Szewczak & Refactoring of the dashboard into separate views and modules, tests of the dashboard & - \\
 \hline
-Sebastian Trojan & - & - \\
+Sebastian Trojan & Airflow DAGs, Spark Structured Streaming with online features and inference, Cassandra schema,
+first version of the dashboard, model training and registry, first version of the history loading & - \\
 \hline
-Tymoteusz Urban & - & - \\
+Tymoteusz Urban & Batch EDA notebook, incremental history aggregates, Delay History tab in the dashboard, memory fixes,
+tuning of the streaming, data collection & Added: Updates to PM2, EDA, Data Preprocessing, historical statistics. 
+Updated: System Architecture, analytical tasks, presentation of results \\
 \hline
 \end{tabular}
 \end{table}
