@@ -1,0 +1,130 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{geometry}
+\geometry{a4paper, top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% image paths are given relative to this file
+\lstset{basicstyle=\ttfamily\scriptsize, breaklines=true, frame=single,
+        columns=fullflexible, keepspaces=true,
+        % listings + pdflatex cannot read UTF-8: map Polish letters (station names in logs)
+        literate={ą}{{\k{a}}}1 {ć}{{\'c}}1 {ę}{{\k{e}}}1 {ł}{{\l}}1 {ń}{{\'n}}1
+                 {ó}{{\'o}}1 {ś}{{\'s}}1 {ź}{{\'z}}1 {ż}{{\.z}}1
+                 {Ą}{{\k{A}}}1 {Ć}{{\'C}}1 {Ę}{{\k{E}}}1 {Ł}{{\L}}1 {Ń}{{\'N}}1
+                 {Ó}{{\'O}}1 {Ś}{{\'S}}1 {Ź}{{\'Z}}1 {Ż}{{\.Z}}1 {°}{{\textdegree}}1
+                 {µ}{{$\mu$}}1 {³}{{$^3$}}1}
+
+% Evidence helpers: show a red placeholder until the file exists.
+% \evidimg{path to the image}{caption}{label}
+\newcommand{\evidimg}[3]{%
+  \begin{figure}[H]\centering
+    \IfFileExists{#1}%
+      {\includegraphics[width=\linewidth,height=0.4\textheight,keepaspectratio]{#1}}%
+      {\fbox{\parbox{0.8\linewidth}{\centering\color{red}missing: \detokenize{#1}}}}%
+    \caption{#2}\label{#3}
+  \end{figure}}
+% \evidlog{file in logs/}{caption}{label}
+% Logs are listings (they can break across pages) numbered together with figures.
+\renewcommand{\lstlistingname}{Figure}
+\makeatletter
+\AtBeginDocument{\let\c@lstlisting\c@figure\let\thelstlisting\thefigure}
+\makeatother
+\newcommand{\evidlog}[3]{%
+  \IfFileExists{logs/#1}%
+    {\lstinputlisting[caption={#2},label={#3},captionpos=b]{logs/#1}}%
+    {\begin{figure}[H]\centering
+       \fbox{\parbox{0.8\linewidth}{\centering\color{red}missing: logs/\detokenize{#1}}}%
+       \caption{#2}\label{#3}
+     \end{figure}}}
+% marker for parts that are not written yet, remove before submitting
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{TODO:} #1}}
+
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{
+    \textbf{Big Data Solution for Warsaw Public Transit delay prediction - Milestone 3 tests} \\[0.5cm]
+    \large Big Data Analytics
+}
+\author{Emil Łasocha \and Michał Szewczak \and Sebastian Trojan \and Tymoteusz Urban}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Testing}
+
+This document presents the functional tests of the analytical module and the evaluation of the delay prediction
+model. Screenshots and logs are in the Appendix (Section~\ref{sec:appendix}).
+
+\subsection{Functional Tests}
+
+The functional tests check that the results of the analytical module get where they should be and that
+the dashboard shows them correctly. 
+
+\subsection{Evaluation of Machine Learning Models}
+
+\todo{evaluation of the models}
+
+\subsection{Test Cases}
+
+Every test case has a test objective, test steps, expected result and actual result. The actual
+result column also points to the figures in the Appendix.
+
+\todo{other functional tests (stream, predictions, dashboard)}
+
+\begingroup
+\small
+\begin{longtable}{|P{0.6cm}|P{2.4cm}|P{4.6cm}|P{3cm}|P{3cm}|}
+\hline
+\textbf{ID} & \textbf{Test Objective} & \textbf{Test Steps} & \textbf{Expected Result} & \textbf{Actual Result} \\
+\hline
+\endhead
+\multicolumn{5}{|l|}{\textit{Functional tests - historical statistics}} \\
+\hline
+H1 & Historical aggregates saved in HDFS and Cassandra &
+1. Run the Airflow DAG \texttt{ztm\_history\_aggregation} \newline
+2. Check the status of the task \texttt{load\_history} \newline
+3. List the partial sums in \texttt{/data/aggregated/history\_*} in HDFS \newline
+4. Read the history tables in Cassandra &
+Task finished with success, partitions for the last service days in HDFS, rows for the last days in
+\texttt{city\_daily\_delays} and filled ranking tables &
+\todo{run on the collection PC} \\
+\hline
+H2 & Historical statistics shown in the dashboard &
+1. Open the Delay History tab in the dashboard \newline
+2. Check the Overview, Daily trend, Routes and Stops parts &
+KPIs, daily trend with weather, ranking of routes with the hour profile and ranking and map of stops are shown,
+days with gaps are marked as incomplete &
+Pass. All parts show data from Cassandra. \newline Fig.~\ref{fig:h2-overview}, \ref{fig:h2-trend},
+\ref{fig:h2-routes}, \ref{fig:h2-stops} \\
+\hline
+\end{longtable}
+\endgroup
+
+\subsection{Summary}
+
+\todo{summary after all tests are done}
+
+\newpage
+\section{Appendix}\label{sec:appendix}
+
+\subsection*{H1 - Historical aggregates in HDFS and Cassandra}
+\evidimg{img/h1_airflow.png}{Run of the DAG \texttt{ztm\_history\_aggregation} in Airflow}{fig:h1-airflow}
+\evidlog{h1_history.txt}{Partial sums in HDFS and history tables in Cassandra}{fig:h1-log}
+
+\subsection*{H2 - Delay History tab}
+\evidimg{../dashboard/overview.png}{Overview with the KPIs}{fig:h2-overview}
+\evidimg{../dashboard/daily_trend.png}{Daily trend of the mean delay with the share of precipitation}{fig:h2-trend}
+\evidimg{../dashboard/routes.png}{Ranking of routes and the hour profile of a route}{fig:h2-routes}
+\evidimg{../dashboard/stops.png}{Ranking and map of stops}{fig:h2-stops}
+
+\end{document}
