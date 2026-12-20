@@ -1101,6 +1101,22 @@ The results are shown in a Streamlit dashboard that reads all data from Cassandr
 \caption{Ranking of routes with the hour profile of route 178, ranking and map of stops.}
 \end{figure}
 
+\section{Project Planning}
+
+The whole pipeline is implemented, so the remaining work is mostly about running it on more data, improving the results
+and preparing the final deliverables:
+\begin{itemize}
+  \item \textbf{Data collection}: keep collecting data until the end of the project, so the model and the statistics are
+  based on more days and different weather,
+  \item \textbf{Delay prediction}: retrain and evaluate the model on the longer history and check if it still beats the
+  baselines in all scenarios,
+  \item \textbf{Weather impact}: with more data check again the relation between weather and delays and 
+  potentially add the ranking of lines and stops most sensitive to bad weather if the results are reliable,
+  \item \textbf{Online part}: run all the modules for a longer time (currently only data collection is running continuously) and check the
+  memory usage and the delay of the stream on our machine,
+  \item \textbf{Final report and presentation}: describe the final results and show the working system.
+\end{itemize}
+
 \section{Use of Artificial Intelligence}
 
 In this milestone AI was used to:
@@ -1128,13 +1144,13 @@ Table~\ref{tab:responsibilities} shows the work done by each team member in this
 Emil Łasocha & EDA of the ML data set, model training script with the no-change baseline and optional
 parameters, notebook with the model evaluation & - \\
 \hline
-Michał Szewczak & Refactoring of the dashboard into separate views and modules, tests of the dashboard & - \\
+Michał Szewczak & Refactoring of the dashboard into separate views and modules, new look and functionalities, tests of the dashboard & - \\
 \hline
 Sebastian Trojan & Airflow DAGs, Spark Structured Streaming with online features and inference, Cassandra schema,
 first version of the dashboard, model training and registry, first version of the history loading & - \\
 \hline
 Tymoteusz Urban & Batch EDA notebook, incremental history aggregates, Delay History tab in the dashboard, memory fixes,
-tuning of the streaming, running data collection & Added: Updates to PM2, EDA, Data Preprocessing, historical statistics; 
+tuning of the streaming, running data collection & Added: Updates to PM2, EDA, Data Preprocessing, historical statistics, Project Planning; 
 updated: System Architecture, analytical tasks, presentation of results; presentation slides \\
 \hline
 \end{tabular}
