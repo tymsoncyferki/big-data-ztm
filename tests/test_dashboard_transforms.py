@@ -1,10 +1,17 @@
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-import config from ../d
-import transforms as t
+TESTS = Path(__file__).resolve().parent
+if str(TESTS) not in sys.path:
+    sys.path.insert(0, str(TESTS))
+
+import conftest_dashboard  # noqa: E402, F401
+import config  # noqa: E402
+import transforms as t  # noqa: E402
 
 
 def test_most_recent_keeps_newest_and_does_not_mutate():

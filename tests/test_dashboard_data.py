@@ -1,9 +1,16 @@
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 
-import config
-import data
+TESTS = Path(__file__).resolve().parent
+if str(TESTS) not in sys.path:
+    sys.path.insert(0, str(TESTS))
+
+import conftest_dashboard  # noqa: E402, F401
+import config  # noqa: E402
+import data  # noqa: E402
 
 COLS = config.LIVE_COLUMNS["gps"]
 
