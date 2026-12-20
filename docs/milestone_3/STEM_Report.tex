@@ -894,6 +894,8 @@ partial sums are saved in HDFS and then added up and written to Cassandra (Secti
 
 \subsection{Speed Layer}
 
+\todo{rewrite from planned to implemented}
+
 Spark Structured Streaming will consume GPS, weather and air quality events from Kafka. It will validate and preprocess incoming records, align their timestamps and combine vehicle positions with environmental measurements and the timetable reference prepared by the Batch Layer. This will allow Spark to estimate current delays and prepare the features required by the prediction model.
 
 The application will load the trained model from HDFS and use it to predict vehicle delays. Current positions, environmental readings, estimated delays, predictions and real-time statistics will then be written to Cassandra.
@@ -929,11 +931,11 @@ delays, the delay predictions, the weather and air quality, and the delay histor
 \hline
 \textbf{Task} & \textbf{Type} & \textbf{Layer} & \textbf{Data} & \textbf{Status} \\
 \hline
-Delay of each vehicle at stops & Descriptive & Batch (history), stream (current) & stop\_visits, schedule\_stops & Batch implemented, stream planned \\
+Delay of each vehicle at stops & Descriptive & Batch (history), stream (current) & stop\_visits, schedule\_stops & Implemented \\
 \hline
 Delay prediction about 10 minutes ahead & Regression & Batch training, stream prediction & ml\_dataset & Data set and baselines implemented, model planned \\
 \hline
-Alerts for lines and areas with high predicted delay & Threshold on predictions & Stream & Model output & Planned \\
+Alerts for lines and areas with high predicted delay & Threshold on predictions & Stream & Model output & Implemented in the dashboard \\
 \hline
 Historical delay statistics by line, stop, hour, day and weather & Aggregation & Batch & stop\_visits, weather & Implemented \\
 \hline
@@ -950,6 +952,8 @@ The task is a regression of target\_delay\_s, which is the delay of a vehicle at
 the current time. It is predicted from the 30 independent features from Table~\ref{tab:ml}. Only rows with a target are used.
 Features that are not known in real time (like target\_horizon\_s) are not used, so the same model can later be used in the
 speed layer.
+
+\todo{Emil: rewrite from planned to implemented}
 
 We plan to use linear regression from Spark MLlib as a simple reference and gradient-boosted trees as the main model.
 The best model will be saved in HDFS for the speed layer.
