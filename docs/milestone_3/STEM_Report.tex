@@ -83,7 +83,7 @@ dashboard are then built by adding these sums, without going back to the raw vis
 
 \section{Description}
 
-The goal of the project is to build a system that shows current delays in Warsaw's public transport, how they will change in the near future, and how these delays depend on weather and air conditions. The system will collect live positions of buses and trams, timetables, weather data and air quality data published by the city. By comparing the real position of a vehicle with its timetable we can calculate its delay. Then this information is combined with current weather and used both for live monitoring and for training a machine learning model that predicts delays.
+The goal of the project is to build a system that shows current delays in Warsaw's public transport, how they will change in the near future, and how these delays depend on weather and air quality. The system will collect live positions of buses and trams, timetables, weather data and air quality data published by the city. By comparing the real position of a vehicle with its timetable we can calculate its delay. Then this information is combined with current weather and used both for live monitoring and for training a machine learning model that predicts delays.
 
 Weather is an obvious candidate for a factor that affects delays, because rain, snow or ice make traffic slower. Air quality is less obvious, but we expect some correlation with delays, since heavy traffic both slows down buses and makes the air quality worse. One of the goals of the project is to check how strong these relations really are.
 
@@ -634,7 +634,7 @@ The goal was to check which statistics make sense for the historical part of the
 Most of the data is complete enough to be used without additional filtering. There are almost no missing values or duplicates, the GPS
 points are close to the stops and very big delays are rare. The only gaps in the data are a few hours when the collecting PC
 restarted (for example after a Windows update). Days with gaps are marked in the aggregates (Section~\ref{sec:historical}).
-There was a small problem with 3 of the weather stations - it is described in Section~\ref{sec:data-sets}.
+There was a small problem with 3 of the weather stations - it is described in Section~\ref{sec:eda-weather}.
 
 \subsection{Delay in time}
 
@@ -711,6 +711,7 @@ along the trip (Figure~\ref{fig:eda-trip}), which is useful for the prediction m
 \end{figure}
 
 \subsection{Weather}
+\label{sec:eda-weather}
 
 For every day we compared the delay with the mean air temperature, the minimal road temperature and the share of measurements
 with precipitation (Figure~\ref{fig:eda-weather}). The precipitation field is not described in the API documentation, so we use
@@ -779,7 +780,7 @@ HDFS stores the received snapshots in their original JSON format, organised by s
     \item GTFS: \path{/data/raw/gtfs/date=YYYY-MM-DD/warsaw_*.zip}
 \end{itemize}
 
-The streaming branch publishes individual JSON records to the Kafka topics \texttt{gps}, \texttt{weather} and \texttt{air\_quality}. HDFS Raw and Kafka are therefore two outputs of the same ingestion process. HDFS supplies historical batch processing, while Kafka supplies the planned continuous processing path.
+The streaming branch publishes individual JSON records to the Kafka topics \texttt{gps}, \texttt{weather} and \texttt{air\_quality}. HDFS Raw and Kafka are therefore two outputs of the same ingestion process. HDFS supplies historical batch processing, while Kafka supplies the streaming path (Speed Layer).
 
 \section{Data Preprocessing}
 \label{sec:preprocessing}
@@ -935,7 +936,7 @@ Delay of each vehicle at stops & Descriptive & Batch (history), stream (current)
 \hline
 Delay prediction about 10 minutes ahead & Regression & Batch training, stream prediction & ml\_dataset & Data set and baselines implemented, model planned \\
 \hline
-Alerts for lines and areas with high predicted delay & Threshold on predictions & Stream & Model output & Implemented in the dashboard \\
+Alerts for lines and areas with high predicted delay & Threshold on predictions & Dashboard & Model output & Implemented \\
 \hline
 Historical delay statistics by line, stop, hour, day and weather & Aggregation & Batch & stop\_visits, weather & Implemented \\
 \hline
@@ -1029,7 +1030,7 @@ single lines and the results would not be reliable. It can be added when more da
 \hline
 Model training and evaluation & Batch & Needs the whole history, a delay of a few hours is not a problem \\
 \hline
-Historical statistics, weather ranking & Batch & Aggregation over all collected days \\
+Historical statistics & Batch & Daily partial sums added up for the last 28 days (rankings) or all days (daily trend) \\
 \hline
 Current delay of each vehicle & Stream & Computed from live pings and the timetable, with the same delay definition as in batch \\
 \hline
