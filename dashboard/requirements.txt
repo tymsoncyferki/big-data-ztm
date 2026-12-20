@@ -1,3 +1,5 @@
 streamlit==1.67.0
 cassandra-driver==3.30.1
 pandas>=2.2,<3.0
+altair>=5,<7
+pydeck>=0.9,<1
