@@ -1,0 +1,594 @@
+{
+  "split": {
+    "1 train": [
+      "2026-11-18",
+      "2026-12-01"
+    ],
+    "2 validation": [
+      "2026-12-02",
+      "2026-12-05"
+    ],
+    "3 test": [
+      "2026-12-06",
+      "2026-12-11"
+    ]
+  },
+  "train_rows": 500000,
+  "valid_rows": 500000,
+  "seed": 42,
+  "final_params": {
+    "maxIter": 100,
+    "maxDepth": 6,
+    "maxBins": 32,
+    "stepSize": 0.1
+  },
+  "validation_baselines": [
+    {
+      "model": "baseline: predict zero",
+      "mae_min": 3.992,
+      "rmse_min": 7.472,
+      "bias_min": -3.654
+    },
+    {
+      "model": "baseline: no change",
+      "mae_min": 2.223,
+      "rmse_min": 4.769,
+      "bias_min": -1.681
+    }
+  ],
+  "validation_models": [
+    {
+      "model": "GBT (production)",
+      "settings": "15 trees, depth 4, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.867,
+      "rmse_min": 3.795,
+      "bias_min": -0.327,
+      "fit_s": 18,
+      "params": {
+        "maxIter": 15,
+        "maxDepth": 4,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "linear regression",
+      "settings": "regParam 0.0",
+      "features": "all 35",
+      "mae_min": 1.9,
+      "rmse_min": 3.563,
+      "bias_min": -0.636,
+      "fit_s": 3,
+      "params": null
+    },
+    {
+      "model": "linear regression",
+      "settings": "regParam 0.1",
+      "features": "all 35",
+      "mae_min": 1.9,
+      "rmse_min": 3.563,
+      "bias_min": -0.636,
+      "fit_s": 1,
+      "params": null
+    },
+    {
+      "model": "linear regression",
+      "settings": "regParam 1.0",
+      "features": "all 35",
+      "mae_min": 1.902,
+      "rmse_min": 3.567,
+      "bias_min": -0.639,
+      "fit_s": 2,
+      "params": null
+    },
+    {
+      "model": "GBT (early stopping)",
+      "settings": "40 trees (of 150), depth 6, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.817,
+      "rmse_min": 3.813,
+      "bias_min": null,
+      "fit_s": 146,
+      "params": {
+        "maxIter": 40,
+        "maxDepth": 6,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "25 trees, depth 4, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.842,
+      "rmse_min": 3.764,
+      "bias_min": null,
+      "fit_s": 15,
+      "params": {
+        "maxIter": 25,
+        "maxDepth": 4,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "50 trees, depth 4, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.812,
+      "rmse_min": 3.735,
+      "bias_min": null,
+      "fit_s": 30,
+      "params": {
+        "maxIter": 50,
+        "maxDepth": 4,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "75 trees, depth 4, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.799,
+      "rmse_min": 3.714,
+      "bias_min": null,
+      "fit_s": 45,
+      "params": {
+        "maxIter": 75,
+        "maxDepth": 4,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "100 trees, depth 4, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.793,
+      "rmse_min": 3.701,
+      "bias_min": null,
+      "fit_s": 60,
+      "params": {
+        "maxIter": 100,
+        "maxDepth": 4,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "15 trees, depth 6, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.832,
+      "rmse_min": 3.741,
+      "bias_min": null,
+      "fit_s": 13,
+      "params": {
+        "maxIter": 15,
+        "maxDepth": 6,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "25 trees, depth 6, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.817,
+      "rmse_min": 3.716,
+      "bias_min": null,
+      "fit_s": 22,
+      "params": {
+        "maxIter": 25,
+        "maxDepth": 6,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "50 trees, depth 6, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.796,
+      "rmse_min": 3.692,
+      "bias_min": null,
+      "fit_s": 44,
+      "params": {
+        "maxIter": 50,
+        "maxDepth": 6,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "75 trees, depth 6, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.785,
+      "rmse_min": 3.675,
+      "bias_min": null,
+      "fit_s": 65,
+      "params": {
+        "maxIter": 75,
+        "maxDepth": 6,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT",
+      "settings": "100 trees, depth 6, step 0.1",
+      "features": "all 35",
+      "mae_min": 1.779,
+      "rmse_min": 3.669,
+      "bias_min": null,
+      "fit_s": 87,
+      "params": {
+        "maxIter": 100,
+        "maxDepth": 6,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT (chosen)",
+      "settings": "100 trees, depth 6, step 0.1",
+      "features": "without is_raining",
+      "mae_min": 1.779,
+      "rmse_min": 3.669,
+      "bias_min": -0.362,
+      "fit_s": 85,
+      "params": {
+        "maxIter": 100,
+        "maxDepth": 6,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    },
+    {
+      "model": "GBT (chosen)",
+      "settings": "100 trees, depth 6, step 0.1",
+      "features": "without weather and air",
+      "mae_min": 1.754,
+      "rmse_min": 3.631,
+      "bias_min": -0.377,
+      "fit_s": 84,
+      "params": {
+        "maxIter": 100,
+        "maxDepth": 6,
+        "maxBins": 32,
+        "stepSize": 0.1
+      }
+    }
+  ],
+  "validation_ablation": [
+    {
+      "model": "production (15 trees, depth 4)",
+      "features": "all 35",
+      "mae_min": 1.867,
+      "rmse_min": 3.795,
+      "fit_s": 18,
+      "bias_min": NaN,
+      "mae_change_s": 0.0,
+      "rmse_change_s": 0.0
+    },
+    {
+      "model": "production (15 trees, depth 4)",
+      "features": "without is_raining",
+      "mae_min": 1.867,
+      "rmse_min": 3.795,
+      "fit_s": 16,
+      "bias_min": -0.327,
+      "mae_change_s": 0.0,
+      "rmse_change_s": 0.0
+    },
+    {
+      "model": "production (15 trees, depth 4)",
+      "features": "without weather and air",
+      "mae_min": 1.868,
+      "rmse_min": 3.801,
+      "fit_s": 8,
+      "bias_min": -0.323,
+      "mae_change_s": 0.1,
+      "rmse_change_s": 0.4
+    },
+    {
+      "model": "chosen (100 trees, depth 6)",
+      "features": "all 35",
+      "mae_min": 1.779,
+      "rmse_min": 3.669,
+      "fit_s": 87,
+      "bias_min": NaN,
+      "mae_change_s": 0.0,
+      "rmse_change_s": 0.0
+    },
+    {
+      "model": "chosen (100 trees, depth 6)",
+      "features": "without is_raining",
+      "mae_min": 1.779,
+      "rmse_min": 3.669,
+      "fit_s": 89,
+      "bias_min": -0.362,
+      "mae_change_s": 0.0,
+      "rmse_change_s": 0.0
+    },
+    {
+      "model": "chosen (100 trees, depth 6)",
+      "features": "without weather and air",
+      "mae_min": 1.754,
+      "rmse_min": 3.631,
+      "fit_s": 79,
+      "bias_min": -0.377,
+      "mae_change_s": -1.5,
+      "rmse_change_s": -2.3
+    }
+  ],
+  "test": [
+    {
+      "predictor": "model",
+      "rows": 6657431,
+      "mae_min": 1.75,
+      "rmse_min": 3.48,
+      "bias_min": -0.32
+    },
+    {
+      "predictor": "baseline: no change",
+      "rows": 6657431,
+      "mae_min": 2.2,
+      "rmse_min": 4.57,
+      "bias_min": -1.68
+    },
+    {
+      "predictor": "baseline: predict zero",
+      "rows": 6657431,
+      "mae_min": 4.03,
+      "rmse_min": 7.38,
+      "bias_min": -3.72
+    }
+  ],
+  "test_scenarios": [
+    {
+      "scenario": "vehicle",
+      "value": "bus",
+      "rows": 5134478,
+      "mae_model": 1.95,
+      "mae_nochange": 2.45,
+      "mae_zero": 4.64,
+      "bias_model": -0.41
+    },
+    {
+      "scenario": "vehicle",
+      "value": "tram",
+      "rows": 1522953,
+      "mae_model": 1.08,
+      "mae_nochange": 1.35,
+      "mae_zero": 1.97,
+      "bias_model": -0.04
+    },
+    {
+      "scenario": "day type",
+      "value": "weekday",
+      "rows": 5845504,
+      "mae_model": 1.83,
+      "mae_nochange": 2.28,
+      "mae_zero": 4.31,
+      "bias_model": -0.35
+    },
+    {
+      "scenario": "day type",
+      "value": "weekend",
+      "rows": 811927,
+      "mae_model": 1.19,
+      "mae_nochange": 1.61,
+      "mae_zero": 2.02,
+      "bias_model": -0.15
+    },
+    {
+      "scenario": "time",
+      "value": "off-peak",
+      "rows": 4031660,
+      "mae_model": 1.39,
+      "mae_nochange": 1.84,
+      "mae_zero": 2.69,
+      "bias_model": -0.21
+    },
+    {
+      "scenario": "time",
+      "value": "rush hour",
+      "rows": 2625771,
+      "mae_model": 2.31,
+      "mae_nochange": 2.73,
+      "mae_zero": 6.08,
+      "bias_model": -0.5
+    },
+    {
+      "scenario": "current delay",
+      "value": "0 no history",
+      "rows": 1581799,
+      "mae_model": 1.74,
+      "mae_nochange": 1.85,
+      "mae_zero": 1.85,
+      "bias_model": -0.36
+    },
+    {
+      "scenario": "current delay",
+      "value": "1 early (< -1 min)",
+      "rows": 328876,
+      "mae_model": 1.68,
+      "mae_nochange": 7.84,
+      "mae_zero": 1.86,
+      "bias_model": -0.25
+    },
+    {
+      "scenario": "current delay",
+      "value": "2 on time (-1..3 min)",
+      "rows": 3267604,
+      "mae_model": 1.26,
+      "mae_nochange": 1.57,
+      "mae_zero": 2.13,
+      "bias_model": -0.17
+    },
+    {
+      "scenario": "current delay",
+      "value": "3 late (3-10 min)",
+      "rows": 1060816,
+      "mae_model": 1.78,
+      "mae_nochange": 2.38,
+      "mae_zero": 7.18,
+      "bias_model": -0.18
+    },
+    {
+      "scenario": "current delay",
+      "value": "4 very late (> 10 min)",
+      "rows": 418336,
+      "mae_model": 5.56,
+      "mae_nochange": 3.44,
+      "mae_zero": 20.85,
+      "bias_model": -1.83
+    }
+  ],
+  "feature_importances": [
+    {
+      "feature": "last_delay_s",
+      "importance": 0.4184
+    },
+    {
+      "feature": "speed_avg_5min_kmh",
+      "importance": 0.0561
+    },
+    {
+      "feature": "trip_last_sequence",
+      "importance": 0.0557
+    },
+    {
+      "feature": "hour_local",
+      "importance": 0.0499
+    },
+    {
+      "feature": "last_delay_age_s",
+      "importance": 0.0431
+    },
+    {
+      "feature": "last_stop_sequence",
+      "importance": 0.0414
+    },
+    {
+      "feature": "trip_progress",
+      "importance": 0.0396
+    },
+    {
+      "feature": "route_code",
+      "importance": 0.0367
+    },
+    {
+      "feature": "lat",
+      "importance": 0.0328
+    },
+    {
+      "feature": "lon",
+      "importance": 0.0326
+    },
+    {
+      "feature": "route_type",
+      "importance": 0.0203
+    },
+    {
+      "feature": "weather_station_dist_m",
+      "importance": 0.0181
+    },
+    {
+      "feature": "speed_kmh",
+      "importance": 0.0164
+    },
+    {
+      "feature": "is_rush_hour",
+      "importance": 0.0156
+    },
+    {
+      "feature": "delay_change_s",
+      "importance": 0.0141
+    },
+    {
+      "feature": "air_no2",
+      "importance": 0.0131
+    },
+    {
+      "feature": "temp_air",
+      "importance": 0.0125
+    },
+    {
+      "feature": "day_of_week",
+      "importance": 0.0101
+    },
+    {
+      "feature": "humidity",
+      "importance": 0.0099
+    },
+    {
+      "feature": "air_pm10_dist_m",
+      "importance": 0.0093
+    },
+    {
+      "feature": "air_pm10",
+      "importance": 0.0074
+    },
+    {
+      "feature": "wind_dir_cos",
+      "importance": 0.0073
+    },
+    {
+      "feature": "temp_road",
+      "importance": 0.007
+    },
+    {
+      "feature": "wind_speed",
+      "importance": 0.0064
+    },
+    {
+      "feature": "wind_dir_sin",
+      "importance": 0.0051
+    },
+    {
+      "feature": "air_no2_dist_m",
+      "importance": 0.0048
+    },
+    {
+      "feature": "air_pm2_5",
+      "importance": 0.0044
+    },
+    {
+      "feature": "precip_intensity",
+      "importance": 0.0039
+    },
+    {
+      "feature": "direction_id",
+      "importance": 0.0033
+    },
+    {
+      "feature": "air_pm2_5_dist_m",
+      "importance": 0.0026
+    },
+    {
+      "feature": "last_delay_known",
+      "importance": 0.0012
+    },
+    {
+      "feature": "air_missing",
+      "importance": 0.0007
+    },
+    {
+      "feature": "is_weekend",
+      "importance": 0.0004
+    },
+    {
+      "feature": "is_raining",
+      "importance": 0.0
+    },
+    {
+      "feature": "weather_missing",
+      "importance": 0.0
+    }
+  ]
+}
