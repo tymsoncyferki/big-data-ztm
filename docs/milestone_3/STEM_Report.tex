@@ -587,9 +587,9 @@ and the delay it will have about 10 minutes later. Table~\ref{tab:ml} shows the 
 \hline
 Row key (not features) & event\_time\_utc, trip\_id, side\_number, service\_date, date & Identify the row (minute, trip, vehicle) and the partition. Used only for joins and for splitting the data by time \\
 \hline
-\multicolumn{3}{|l|}{\textit{Independent features (30)}} \\
+\multicolumn{3}{|l|}{\textit{Model features (35, \path{spark/ml/model_contract.py})}} \\
 \hline
-Line & route\_short\_name, route\_type, direction\_id & Taken from GTFS using trip\_id. route\_type is 0 for tram and 3 for bus \\
+Line & route\_type, direction\_id, route\_code & Taken from GTFS using trip\_id. route\_type is 0 for tram and 3 for bus, route\_code is a number from 0 to 1023 made from route\_short\_name by \texttt{prepare\_features} \\
 \hline
 Position & lat, lon & GPS position \\
 \hline
@@ -597,15 +597,15 @@ Time & hour\_local, day\_of\_week, is\_weekend, is\_rush\_hour & Computed in War
 \hline
 Movement & speed\_kmh, speed\_avg\_5min\_kmh & Speed between two pings and its 5-minute average. Empty if the gap is longer than 180 s or the speed is above 120 km/h \\
 \hline
-Delay history & last\_delay\_s, last\_delay\_age\_s, delay\_change\_s & Delay at the last stop of the same vehicle (at least 30 s before the row), how old it is and how it changed since the previous stop \\
+Delay history & last\_delay\_s, last\_delay\_age\_s, delay\_change\_s, last\_delay\_known & Delay at the last stop of the same vehicle (at least 30 s before the row), how old it is and how it changed since the previous stop. last\_delay\_known (made by \texttt{prepare\_features}) is 0 when there is no delay history yet \\
 \hline
 Trip progress & last\_stop\_sequence, trip\_last\_sequence, trip\_progress & How far the vehicle is in its trip, trip\_progress is from 0 to 1 \\
 \hline
-Weather & temp\_air, temp\_road, humidity, wind\_speed, wind\_dir\_sin, wind\_dir\_cos, precip\_intensity, is\_raining, weather\_missing & Values from the nearest weather station in the same minute. Wrong values are set to empty, wind direction is saved as sine and cosine \\
+Weather & temp\_air, temp\_road, humidity, wind\_speed, wind\_dir\_sin, wind\_dir\_cos, precip\_intensity, is\_raining, weather\_missing, weather\_station\_dist\_m & Values from the nearest weather station in the same minute and the distance to it. Wrong values are set to empty, wind direction is saved as sine and cosine \\
 \hline
-Air quality & air\_pm10, air\_pm2\_5, air\_no2, air\_missing & Values from the nearest station that measures the parameter, in the same minute \\
+Air quality & air\_pm10, air\_pm2\_5, air\_no2, their distances (air\_pm10\_dist\_m, air\_pm2\_5\_dist\_m, air\_no2\_dist\_m), air\_missing & Values from the nearest station that measures the parameter, in the same minute, and the distance to that station \\
 \hline
-Not used as features & route\_id, wind\_dir, weather\_station\_dist\_m, air\_pm10\_dist\_m, air\_pm2\_5\_dist\_m, air\_no2\_dist\_m & Replaced by other columns (sine and cosine) or only show the distance to the station that was used \\
+Not used as features & route\_id, route\_short\_name, wind\_dir & route\_short\_name is replaced by route\_code, wind\_dir by its sine and cosine, route\_id gives the same information as the line \\
 \hline
 \multicolumn{3}{|l|}{\textit{Dependent variable}} \\
 \hline
@@ -761,7 +761,7 @@ start of a trip.
 \begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{ml/eda_baselines_scenarios.png}
-\caption{MAE of the two baselines by scenario (24 days). No change is better than predict zero in all groups except
+\caption{MAE of the two baselines by scenario (24 days). No change is better than or equal to predict zero in all groups except
 early vehicles.}
 \label{fig:eda-ml-baselines}
 \end{figure}
@@ -784,7 +784,8 @@ are all buses, the most punctual mostly trams.
 
 \textbf{Missing values and weather.} 24\% of the rows have no delay history yet (no stop passed on the trip), weather and
 air quality values are missing in only 0.05--0.15\% of the rows. The precipitation values are on an undocumented 0--100 scale
-and three stations have a constant offset (Section~\ref{sec:eda}); in the exported data set \texttt{is\_raining} is true for
+and three stations have a constant offset (Section~\ref{sec:eda}); in the exported data set, which was built before the
+per-station thresholds were added to the pipeline, \texttt{is\_raining} is true for
 62\% of the rows and still for 50\% at -5\,\textdegree C or colder, so the flag is not reliable. The differences of the delay
 between weather classes are small and mixed with the time and place, so the effect of the weather has to be checked with the
 model itself.
@@ -1172,7 +1173,8 @@ GBT, 100 trees, depth 6 (chosen) & 1.78 & 3.67 & -- \\
 the flag (the same information is in \texttt{precip\_intensity}). Removing all 17 weather and air quality features made
 practically no difference for the production GBT and a small improvement for the larger GBT (1.5~s lower MAE). The
 differences are small and come from one validation sample, but on this data the weather features do not improve the model.
-The final model still uses all 35 features, because the speed layer expects the full feature contract.
+The final model still uses all 35 features, because the speed layer expects the full feature contract. The data used here was built before the per-station precipitation thresholds were added, so \texttt{is\_raining} was
+still \texttt{precip\_intensity}~$>0$.
 
 \textbf{Test results.} On all 6.66 million rows of the test period the chosen GBT has MAE 1.75 and RMSE 3.48 minutes, about
 20\% lower MAE and 24\% lower RMSE than the no-change baseline (Figure~\ref{fig:model-test}). It is close to the validation
