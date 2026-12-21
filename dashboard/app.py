@@ -51,9 +51,9 @@ def sidebar_status() -> None:
     st.badge(text, color="orange" if age > 20 * 60 else "green")
     if info.get("model_version"):
         st.caption(f"Active model_version: `{info['model_version']}`")
-    if info.get("counts"):
-        c = info["counts"]
-        st.caption(" · ".join(f"{s} {c[s]}" for s in config.ALL_PREDICTION_STATUSES))
+    # if info.get("counts"):
+    #     c = info["counts"]
+    #     st.caption(" · ".join(f"{s} {c[s]}" for s in config.ALL_PREDICTION_STATUSES))
 
 
 # ---- navigation state (session + URL query parameter `view`) -----------------
@@ -84,8 +84,8 @@ with st.sidebar:
             "- **GPS delay**: the simulator intentionally delays positions by about 15 minutes.\n"
             "- **On time**: -1 to 3 min; **late**: over 3 min; **very late**: over 10 min.")
 
-st.title("Warsaw ZTM — Lambda Architecture")
-st.caption("Spark Structured Streaming → Apache Cassandra → Streamlit")
+st.title("Warsaw Public Transport Monitoring")
+# st.caption("Spark Structured Streaming → Apache Cassandra → Streamlit")
 
 current = st.session_state["view"]
 if current in LIVE:

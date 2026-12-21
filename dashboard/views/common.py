@@ -94,10 +94,10 @@ def status_banners(snap: pd.DataFrame) -> None:
         if counts[status]:
             fn, text = msgs[status]
             fn(text)
-    line = " · ".join(f"{s} {counts[s]}" for s in config.ALL_PREDICTION_STATUSES)
-    if counts["other"]:
-        line += f" · other {counts['other']}"
-    st.caption(line)
+    # line = " · ".join(f"{s} {counts[s]}" for s in config.ALL_PREDICTION_STATUSES)
+    # if counts["other"]:
+    #     line += f" · other {counts['other']}"
+    # st.caption(line)
 
 
 def stamp_refresh() -> None:
