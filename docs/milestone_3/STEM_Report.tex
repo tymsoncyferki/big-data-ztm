@@ -1138,11 +1138,11 @@ The same feature preparation (\texttt{prepare\_features}, 35 features), pipeline
 The models were evaluated with MAE, RMSE and bias (mean of prediction minus actual delay; below 0 the model predicts too
 little delay).
 
-\textbf{Model selection.} Table~\ref{tab:model-valid} compares the models on the validation sample. The production GBT
+\textbf{Model selection.} Table~\ref{tab:model-valid} compares the models on the validation sample. The default GBT
 (15 trees, depth 4) has about 16\% lower MAE than the no-change baseline. A linear regression on the same features has a
 slightly higher MAE, but a lower RMSE than all GBTs, so it seems to handle the largest delays better. In a small grid
 (15--100 trees, depth 4 and 6, step 0.1) more and deeper trees helped, with diminishing returns
-(Figure~\ref{fig:model-grid}). The best setting, 100 trees of depth 6, has about 5~s lower MAE than the production
+(Figure~\ref{fig:model-grid}). The best setting, 100 trees of depth 6, has about 5~s lower MAE than the default
 setting, at about 5 times the training time.
 
 \begin{table}[H]
@@ -1156,7 +1156,7 @@ setting, at about 5 times the training time.
 Predict zero (baseline) & 3.99 & 7.47 & -3.65 \\
 No change (baseline) & 2.22 & 4.77 & -1.68 \\
 Linear regression & 1.90 & 3.56 & -0.64 \\
-GBT, 15 trees, depth 4 (production) & 1.87 & 3.80 & -0.33 \\
+GBT, 15 trees, depth 4 (default) & 1.87 & 3.80 & -0.33 \\
 GBT, 100 trees, depth 6 (chosen) & 1.78 & 3.67 & -- \\
 \hline
 \end{tabular}
@@ -1165,13 +1165,13 @@ GBT, 100 trees, depth 6 (chosen) & 1.78 & 3.67 & -- \\
 \begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{ml/grid_curves.png}
-\caption{Validation MAE and RMSE by number of trees for depth 4 and 6. The star is the production setting.}
+\caption{Validation MAE and RMSE by number of trees for depth 4 and 6. The star is the default setting.}
 \label{fig:model-grid}
 \end{figure}
 
 \textbf{Weather features.} Removing \texttt{is\_raining} did not change the results, so the model does not seem to use
 the flag (the same information is in \texttt{precip\_intensity}). Removing all 17 weather and air quality features made
-practically no difference for the production GBT and a small improvement for the larger GBT (1.5~s lower MAE). The
+practically no difference for the default GBT and a small improvement for the larger GBT (1.5~s lower MAE). The
 differences are small and come from one validation sample, but on this data the weather features do not improve the model.
 The final model still uses all 35 features, because the speed layer expects the full feature contract. The data used here was built before the per-station precipitation thresholds were added, so \texttt{is\_raining} was
 still \texttt{precip\_intensity}~$>0$.
@@ -1198,7 +1198,7 @@ The current delay is by far the most important feature (42\% of the importance, 
 \label{fig:model-importance}
 \end{figure}
 
-\textbf{Production.} The nightly training still uses the production setting (15 trees, depth 4), because the gain of the
+\textbf{Default.} The nightly training still uses the default setting (15 trees, depth 4), because the gain of the
 larger model is moderate and its training time on the cluster has not been checked yet. A new model is activated only if it
 passes the quality gate described in Section~\ref{sec:system-architecture}.
 
