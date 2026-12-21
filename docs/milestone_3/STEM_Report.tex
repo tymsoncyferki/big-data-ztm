@@ -779,16 +779,12 @@ all smaller and larger values). The dashed line is the no-change prediction.}
 \end{figure}
 
 \textbf{Groups.} The errors are higher for buses than for trams (no-change MAE 2.26 vs 1.30 minutes), in the rush hours than
-off-peak (2.49 vs 1.77) and on weekdays than on weekends (2.13 vs 1.62). The 319 lines differ a lot: the most delayed lines
-are all buses, the most punctual mostly trams.
+off-peak (2.49 vs 1.77) and on weekdays than on weekends (2.13 vs 1.62).
 
 \textbf{Missing values and weather.} 24\% of the rows have no delay history yet (no stop passed on the trip), weather and
 air quality values are missing in only 0.05--0.15\% of the rows. The precipitation values are on an undocumented 0--100 scale
 and three stations have a constant offset (Section~\ref{sec:eda}); in the exported data set, which was built before the
-per-station thresholds were added to the pipeline, \texttt{is\_raining} is true for
-62\% of the rows and still for 50\% at -5\,\textdegree C or colder, so the flag is not reliable. The differences of the delay
-between weather classes are small and mixed with the time and place, so the effect of the weather has to be checked with the
-model itself.
+per-station thresholds were added to the pipeline.
 
 \begin{figure}[H]
 \centering
@@ -1151,13 +1147,13 @@ setting, at about 5 times the training time.
 \caption{Models on the validation sample (2--5 December, 500 thousand rows), errors in minutes.}\label{tab:model-valid}
 \begin{tabular}{|l|r|r|r|}
 \hline
-\textbf{Model} & \textbf{MAE} & \textbf{RMSE} & \textbf{Bias} \\
+\textbf{Model} & \textbf{MAE} & \textbf{RMSE} \\
 \hline
-Predict zero (baseline) & 3.99 & 7.47 & -3.65 \\
-No change (baseline) & 2.22 & 4.77 & -1.68 \\
-Linear regression & 1.90 & 3.56 & -0.64 \\
-GBT, 15 trees, depth 4 (default) & 1.87 & 3.80 & -0.33 \\
-GBT, 100 trees, depth 6 (chosen) & 1.78 & 3.67 & -- \\
+Predict zero (baseline) & 3.99 & 7.47 \\
+No change (baseline) & 2.22 & 4.77 \\
+Linear regression & 1.90 & 3.56 \\
+GBT, 15 trees, depth 4 (default) & 1.87 & 3.80 \\
+GBT, 100 trees, depth 6 (chosen) & 1.78 & 3.67 \\
 \hline
 \end{tabular}
 \end{table}
