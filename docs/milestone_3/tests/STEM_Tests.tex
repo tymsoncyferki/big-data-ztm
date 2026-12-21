@@ -190,7 +190,7 @@ M5 & Model better than no change in every scenario &
 1. Group the test predictions by vehicle type, day type, time of day and current delay \newline
 2. Compare the MAE of the model and no change in each group &
 Lower MAE than no change in every group &
-Fail for vehicles more than 10 min late (5.56 vs 3.44 min), pass in the other 10 groups. Known limitation. \newline Fig.~\ref{fig:m5-scenarios}, \ref{fig:m5-dayhour} \\
+Pass in 10/11 groups, fail for vehicles more than 10 min late (5.56 vs 3.44 min). b\newline Fig.~\ref{fig:m5-scenarios}, \ref{fig:m5-dayhour} \\
 \hline
 
 \end{longtable}
@@ -199,8 +199,7 @@ Fail for vehicles more than 10 min late (5.56 vs 3.44 min), pass in the other 10
 \subsection{Summary}
 
 The delay prediction model was evaluated on a separate test period of six days. It is better than both baselines overall
-(MAE 1.75 vs 2.20 minutes for no change) and in 10 of 11 scenarios. Test M5 failed for vehicles that are more than 10 minutes
-late, which is a known limitation and will be addressed in the next milestone.
+(MAE 1.75 vs 2.20 minutes for no change) and in 10 of 11 scenarios.
 
 \todo{summary after all tests are done}
 
