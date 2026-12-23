@@ -68,7 +68,27 @@ model. Screenshots and logs are in the Appendix (Section~\ref{sec:appendix}).
 \subsection{Functional Tests}
 
 The functional tests check that the results of the analytical module get where they should be and that
-the dashboard shows them correctly. 
+the dashboard shows them correctly. The history cache of the speed layer and the dashboard are also covered by
+automated \texttt{pytest} tests (Table~\ref{tab:auto-tests}), run on Windows with Python 3.13.5 and pytest 9.2.0. These tests
+need no running Spark or Cassandra: the dashboard tests replace the data source with fakes and prepared data.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Results of the automated tests.}\label{tab:auto-tests}
+\begin{tabular}{|l|l|r|r|}
+\hline
+\textbf{Test file} & \textbf{Cases} & \textbf{Passed} & \textbf{Failed} \\
+\hline
+\texttt{test\_history\_cache.py} & S1, S2 & 13 & 0 \\
+\texttt{test\_dashboard\_data.py} & D1 & 4 & 0 \\
+\texttt{test\_dashboard\_transforms.py} & D2 & 14 & 0 \\
+\texttt{test\_dashboard\_apptest.py} & D3, D4 & 20 & 0 \\
+\hline
+\textbf{Total} & & \textbf{51} & \textbf{0} \\
+\hline
+\end{tabular}
+\end{table}
 
 \subsection{Evaluation of Machine Learning Models}
 
@@ -131,7 +151,6 @@ few rows to be reliable (Figure~\ref{fig:m5-dayhour}).
 Every test case has a test objective, test steps, expected result and actual result. The actual
 result column also points to the figures in the Appendix.
 
-\todo{other functional tests (stream, predictions, dashboard)}
 
 \begingroup
 \small
@@ -160,13 +179,58 @@ Pass. All parts show data from Cassandra. \newline Fig.~\ref{fig:h2-overview}, \
 \ref{fig:h2-routes}, \ref{fig:h2-stops} \\
 \hline
 
+\multicolumn{5}{|l|}{\textit{Speed layer - GPS history cache}} \\
+\hline
+S1 & The history cache respects its time window and size limits &
+1. Run \texttt{pytest} on \path{tests/test_history_cache.py} \newline
+2. Create a cache with non-positive limits \newline
+3. Load records inside and outside the 20-minute window \newline
+4. Exceed the row limit and commit much newer rows &
+Invalid limits rejected, only rows of the window kept, cache reset when over capacity, old rows pruned &
+Pass (7 tests). \newline Fig.~\ref{fig:s-log} \\
+\hline
+S2 & The history cache returns correct history for new batches &
+1. Read a snapshot and modify the result \newline
+2. Commit the same record twice and commit to a cold cache \newline
+3. Process 19 consecutive batches \newline
+4. Request windows that the cache does not cover &
+Only active trips returned, as copies; the latest record wins; cold commit ignored; consecutive batches served from memory; uncovered windows not served &
+Pass (6 tests). A batch starting 1~s before the covered range after warm-up is not served from the cache (safe fallback). \newline Fig.~\ref{fig:s-log} \\
+\hline
+\multicolumn{5}{|l|}{\textit{Functional tests - dashboard}} \\
+\hline
+D1 & Dashboard reads data from Cassandra correctly &
+1. Run \texttt{pytest} on \path{tests/test_dashboard_data.py} with a fake session \newline
+2. Read the live GPS window, with and without hitting the row limit \newline
+3. Simulate a failed query and an empty history table &
+Each partition queried once with the needed columns, truncation reported with the shorter window, errors raised, empty tables keep their columns &
+Pass (4 tests). \newline Fig.~\ref{fig:d1-log} \\
+\hline
+D2 & Data transformations of the dashboard are correct &
+1. Run \texttt{pytest} on \path{tests/test_dashboard_transforms.py} &
+Correct Warsaw time (also at the DST change), latest record per vehicle, KPIs weighted by visits, filters, status counts and hour buckets &
+Pass (14 tests). \newline Fig.~\ref{fig:d2-log} \\
+\hline
+D3 & Every dashboard view renders for different data &
+1. Run \texttt{pytest} on \path{tests/test_dashboard_apptest.py} \newline
+2. Open GPS Vehicles, ML Predictions, Weather \& Air Quality and Delay History with normal, empty, mock-only and all-status data &
+No exceptions or unexpected errors; inference failure and mock predictions are announced &
+Pass (16 tests). Deprecation warning in \path{views/history.py}. \newline Fig.~\ref{fig:d3-log} \\
+\hline
+D4 & A Cassandra failure is shown in a friendly way &
+1. Make the data reads raise an error \newline
+2. Open each of the four views &
+No crash, message ``Could not read data'' shown &
+Pass (4 tests). \newline Fig.~\ref{fig:d3-log} \\
+\hline
+
 \multicolumn{5}{|l|}{\textit{Delay prediction model}} \\
 \hline
 M1 & Training script saves a new model version &
 1. Run \texttt{bash scripts/train-model.sh --mode mock} \newline
 2. Check the log and the saved \texttt{metadata.json} &
 Model trained and saved as a new version with \texttt{metadata.json} (metrics, both baselines, scenarios, feature importances), not activated without \texttt{--activate} &
-Pass. Version \texttt{mock-20261220T012610Z-99052511} saved, quality gate passed, not activated. \newline Fig.~\ref{fig:m1-log} \\
+Pass. Version \path{mock-20261220T012610Z-99052511} saved, quality gate passed, not activated. \newline Fig.~\ref{fig:m1-log} \\
 \hline
 M2 & Model uses the feature contract &
 1. Compare \texttt{feature\_columns} and \texttt{feature\_version} in \texttt{metadata.json} with \texttt{model\_contract.py} &
@@ -190,7 +254,7 @@ M5 & Model better than no change in every scenario &
 1. Group the test predictions by vehicle type, day type, time of day and current delay \newline
 2. Compare the MAE of the model and no change in each group &
 Lower MAE than no change in every group &
-Pass in 10/11 groups, fail for vehicles more than 10 min late (5.56 vs 3.44 min). b\newline Fig.~\ref{fig:m5-scenarios}, \ref{fig:m5-dayhour} \\
+Pass in 10/11 groups, fail for vehicles more than 10 min late (5.56 vs 3.44 min). \newline Fig.~\ref{fig:m5-scenarios}, \ref{fig:m5-dayhour} \\
 \hline
 
 \end{longtable}
@@ -201,7 +265,11 @@ Pass in 10/11 groups, fail for vehicles more than 10 min late (5.56 vs 3.44 min)
 The delay prediction model was evaluated on a separate test period of six days. It is better than both baselines overall
 (MAE 1.75 vs 2.20 minutes for no change) and in 10 of 11 scenarios.
 
-\todo{summary after all tests are done}
+All 51 automated tests of the history cache and the dashboard passed. They check the logic on prepared data and that the
+% views render, but not the connection to a running Spark or Cassandra, nor the visual correctness of the charts. Two minor
+% issues remain: how often the cache falls back for early batches has to be judged in a shadow run, and the deprecated
+% \path{Series.dt.dayofweek} in \path{dashboard/views/history.py} should be replaced with \texttt{day\_of\_week}.
+
 
 \newpage
 \section{Appendix}\label{sec:appendix}
@@ -215,6 +283,18 @@ The delay prediction model was evaluated on a separate test period of six days. 
 \evidimg{../dashboard/daily_trend.png}{Daily trend of the mean delay with the share of precipitation}{fig:h2-trend}
 \evidimg{../dashboard/routes.png}{Ranking of routes and the hour profile of a route}{fig:h2-routes}
 \evidimg{../dashboard/stops.png}{Ranking and map of stops}{fig:h2-stops}
+
+\subsection*{S1, S2 - GPS history cache}
+\evidlog{pytest.log}{Tests of the GPS history cache}{fig:s-log}
+
+\subsection*{D1 - Data access of the dashboard}
+\evidlog{pytest_dashboard_data.log}{Tests of the data access}{fig:d1-log}
+
+\subsection*{D2 - Data transformations}
+\evidlog{pytest_dashboard_transforms.log}{Tests of the data transformations}{fig:d2-log}
+
+\subsection*{D3, D4 - Dashboard views}
+\evidlog{pytest_dashboard.log}{Smoke tests of the dashboard views}{fig:d3-log}
 
 \subsection*{M1, M2 - Training script in mock mode}
 \evidlog{m1_train_mock.txt}{Output of \texttt{train-model.sh --mode mock} (metadata of the saved model version)}{fig:m1-log}

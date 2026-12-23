@@ -57,3 +57,4 @@ weather_observations
 /docs/milestone_3/tests/logs/pytest_dashboard.xml
 /docs/milestone_3/tests/logs/pytest_dashboard_data.xml
 /docs/milestone_3/tests/logs/pytest_dashboard_transforms.xml
+/tests/streaming_functional/

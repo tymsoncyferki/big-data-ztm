@@ -71,7 +71,7 @@ The main business assumptions from PM2 did not change. The changes below are mos
 
 \subsection{Airflow instead of a Python scheduler}
 
-In PM2 the batch pipeline was started every 15 minutes by a simple Python loop. We have replaced it with Apache Airflow (DAG \texttt{ztm\_spark\_batch}). 
+In PM2 the batch pipeline was started every 15 minutes by a simple Python loop. We have replaced it with Apache Airflow (DAG \texttt{ztm\_spark\_batch}).
 It is a proper big data solution that gives us retries after failures, a history of runs and a web UI.
 
 \subsection{Incremental computation of the history}
@@ -383,7 +383,7 @@ bearing & Number & Direction of movement in degrees (-180 to 180, changed to 0-3
 
 \noindent\textbf{Data quality assessment:}
 The data is complete, only \texttt{bearing} is missing in 3.4\% of records. All trip ids were found in GTFS, so every position can be matched with the timetable.
-It turned out that about half of the raw records are duplicates - this could mean that we ask the API more often than the data changes. 
+It turned out that about half of the raw records are duplicates - this could mean that we ask the API more often than the data changes.
 Duplicates are removed in cleaning. About 3\% of consecutive positions give a speed above 120 km/h (GPS jumps), so they are filtered out when computing speed features.
 
 \subsection{Weather}
@@ -529,7 +529,7 @@ exception\_type & Integer & 1 if the service runs on this date, 2 if not \\ \hli
 
 \noindent\textbf{Data quality assessment:}
 The GTFS data is complete and well structured, but it changes almost every day (6 out of 7 downloaded feeds are different),
-so we always use the feed that was valid on the day of the observation. 
+so we always use the feed that was valid on the day of the observation.
 About 3\% of stop times are later than 24:00, which is normal in GTFS for night services, so we convert them to seconds from the start of the service day.
 The feed from 17 November is missing because of our infrastructure outage, in that case the previous feed is used since it covers the next month anyway.
 
@@ -725,7 +725,7 @@ with precipitation (Figure~\ref{fig:eda-weather}). The precipitation field is no
 it only as precipitation yes/no. Three stations always show a small value even on dry days (a constant offset of the sensor),
 so for them precipitation counts only above their own threshold: 1.6 for Torwar, 1.2 for Płochocińska and 0.8 for
 Siekierkowska. For the other stations any value above 0 means precipitation. The same thresholds are used in the ML features
-and in the aggregates. 
+and in the aggregates.
 
 \begin{figure}[H]
 \centering
@@ -741,7 +741,7 @@ so the results are not very reliable.
 \subsection{Conclusions}
 
 Finally, for the dashboard we chose: KPIs (on time, late and very late visits), daily trend of the city with the weather,
-ranking of routes, ranking and map of stops and the hour profile of a route. 
+ranking of routes, ranking and map of stops and the hour profile of a route.
 More detailed aggregates (for example stop x hour) were rejected, because many groups would have too few visits.
 
 \subsection{EDA of the ML data set}
@@ -846,7 +846,7 @@ The streaming branch publishes individual JSON records to the Kafka topics \text
 
 All preprocessing is done with Spark in the batch layer. The pipeline is started every 15 minutes by the Airflow DAG
 \texttt{ztm\_spark\_batch}. It cleans the new raw data, prepares the timetable and every 12 hours rebuilds the stop
-visits and the ML data set for the last two days. 
+visits and the ML data set for the last two days.
 
 \subsection{Cleaning (Raw to Cleaned)}
 
@@ -1196,64 +1196,89 @@ The current delay is by far the most important feature (42\% of the importance, 
 
 \textbf{Default.} The nightly training still uses the default setting (15 trees, depth 4), because the gain of the
 larger model is moderate and its training time on the cluster has not been checked yet. A new model is activated only if it
-passes the quality gate described in Section~\ref{sec:system-architecture}.
+passes the quality gate described in system architecture.
 
 \subsection{Presentation of results to end users}
-
-The results are shown in a Streamlit dashboard that reads all data from Cassandra. It has four tabs:
+The  consumption layer of the system is a Streamlit application containing a dashboard that shows the live vehicle positions,
+the delay predictions, the weather and air quality and the historical delay statistics in one place. It is read-only: it reads
+only the Cassandra tables , never writes to them and never reads HDFS.
+The main principles used in its design were to
 \begin{itemize}
-  \item \textbf{GPS Vehicles}: a map with the current positions of the vehicles from the last hour, a filter by route and a
-  table with the delay near a stop and the predicted delay of each vehicle,
-  \item \textbf{ML Predictions}: the predicted delay about 10 minutes ahead for each vehicle, together with the model version
-  and the status of the prediction,
-  \item \textbf{Weather \& Air Quality}: the latest measurements from the weather stations and the air quality stations,
-  \item \textbf{Delay History}: the historical statistics computed in the batch layer.
+  \item Show correct data first, meaning that nothing the interface states (time window, number of vehicles, model status) may
+  differ from what was really read from Cassandra. When the data are incomplete, the dashboard says so.
+  \item Only the active view works, as when only selected view runs and
+  queries Cassandra, the cost of the dashboard does not grow with the number of views.
+\end{itemize}
+The following views are implemented:
+\subsubsection{GPS Vehicles}
+
+The view shows the newest position of every vehicle inside the selected window (15, 30 or 60 minutes; 30 by default, which covers
+the 15 minutes of the simulator delay). A vehicle whose last position is 25 minutes old is therefore still shown for a window
+of 30 minutes. The user can filter by route (several routes at once) and by vehicle type (bus or tram, from the GTFS
+\texttt{route\_type}), and can colour the vehicles by route, by the deviation near a stop or by the predicted delay.
+The view contains :
+\begin{itemize}
+  \item a map with a tooltip (route, vehicle, trip, time, deviation near a stop, predicted delay and status) and an optional
+  arrow showing the heading of the vehicle,
+  \item a table with all vehicles, newest first, which can be downloaded as a CSV file.
+\end{itemize}
+% \begin{figure}[H]
+% \centering
+% \includegraphics[width=\linewidth]{dashboard/v2_gps.png}
+% \caption{GPS Vehicles view with the status banner, the map and the table.}
+% \label{fig:dashv2-gps}
+% \end{figure}
+\subsubsection{ML Predictions}
+
+This view uses the same cached snapshot as the GPS view. It shows only the vehicles that have a prediction, and it can be filtered by
+route, vehicle type and prediction status (by default the mock predictions are hidden when real ones exist, but the warning
+about them is always shown). It also implements the alerts :
+\begin{itemize}
+  \item an \textbf{alert threshold} (slider from 1 to 20 minutes, default 5, with quick buttons for 5 and 10 minutes),
+  \item a histogram of the predicted delay with a line at the threshold, a map coloured by the predicted delay and a scatter plot of the
+  deviation near a stop against the predicted delay (the two are different measures, so the plot only shows how they relate),
+  \item the \textbf{alert table}: vehicles with a predicted delay above the threshold, with route, vehicle, predicted delay,
+  prediction horizon, status and model version, sorted from the highest delay and available as a CSV file. Alerts that come from
+  mock predictions are marked with the tag MOCK.
+\end{itemize}
+The alerts are shown only on the page; notifications outside the dashboard (e-mail, push) are not part of the system.
+
+\subsubsection{Weather \& Air Quality}
+
+The data of the last 2 hours are shown.
+\begin{itemize}
+  \item \textbf{Weather}:number of stations, mean, minimum and maximum air temperature, stations with precipitation, mean wind
+  speed, a map of stations coloured by the air temperature, a table with all measurements (including the road temperature and the wind
+  direction) and a trend of the air temperature of one station or of all stations together. The precipitation of the stations Torwar,
+  Płochocińska and Siekierkowska uses specific thresholds and is known to be biased, so these stations are marked with an asterisk.
+  \item \textbf{Air quality}: the user selects a pollutant (PM10 by default), and sees a map of stations coloured by the value, a
+  table and a trend of the 8 stations with the highest latest value. Values are always shown with their unit.
 \end{itemize}
 
-\todo{live panel, ML predictions, weather and air quality panel}
+\subsubsection{Delay History}
 
-\textit{Delay History} tab. It has four parts:
+This view shows the statistics computed in the batch layer . It was designed based on questions from the EDA
+. Common controls on the top of the view: the date range, the vehicle type, the minimum number of visits of
+a route or a stop (default 2000, which removes rare night routes and stops; 0 shows them), the number of rows in the rankings (10, 20
+or 50) and the order (worst or best). The choice is kept when the user changes the view. The view has four parts
+:
 \begin{itemize}
-  \item \textbf{Overview}: KPIs for the whole period, which are the mean delay and the share of on time, late and very late
-  visits (Figure~\ref{fig:dash-overview}),
-  \item \textbf{Daily trend}: the mean delay of the city for every day, with the chosen weather value on the second axis. Days
-  with gaps in the data are marked as incomplete (Figure~\ref{fig:dash-trend}),
-  \item \textbf{Routes}: the ranking of the most delayed routes and the hour profile of a selected route, separately for
-  weekdays and weekends (Figure~\ref{fig:dash-routes}),
-  \item \textbf{Stops}: the ranking of the most delayed stops and a map of stops coloured by the mean delay
-  (Figure~\ref{fig:dash-stops}).
+  \item \textbf{Overview}: KPIs weighted by the number of visits (mean delay and the shares of early, on time, late and very late
+  visits, number of visits) with the change against the previous period of the same length, when it fits in the data, and one bar
+  that shows the composition of the visits. The categories do not overlap (late means 3--10 minutes, very late more than
+  10 minutes), so they add up to 100\%. The city aggregates contain buses and trams together, so the vehicle filter does not apply here.
+  \item \textbf{Daily trend}: the mean delay of the city per day (or the share of late visits, or the number of visits) with weekends
+  shaded. Complete days are connected by a line, and incomplete days (gaps in the data collection) are marked in red and are not
+  connected. A weather value can be shown on a second axis (precipitation share in percent, mean air temperature or minimum road
+  temperature), together with the Pearson correlation with the delay, computed only on complete weekdays, with the number of days.
+  It is described as a descriptive measure and not as a cause.
+  \item \textbf{Routes}: the ranking of routes with bars coloured by vehicle type, value labels and a scale with a free place on the right,
+  so that the last tick is never cut; the full table with CSV download; the hour profile of a selected route (0--23, weekdays and
+  weekends, hours without data stay empty) and the daily trend of this route.
+  \item \textbf{Stops}: the ranking of stops, a search of a stop by name or number (it filters the full table and the map) and a map
+  that opens on Warsaw, coloured by the mean delay in three classes (up to 2 minutes, 2--5 minutes, more than 5 minutes), with an optional
+  size depending on the number of visits and a legend under the map. When only one stop is found, the map moves to it.
 \end{itemize}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\linewidth]{dashboard/overview.png}
-\caption{Overview with the KPIs.}
-\label{fig:dash-overview}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\linewidth]{dashboard/daily_trend.png}
-\caption{Daily trend of the mean delay with the share of precipitation.}
-\label{fig:dash-trend}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\begin{subfigure}{0.49\linewidth}
-  \includegraphics[width=\linewidth]{dashboard/routes.png}
-  \caption{Routes.}
-  \label{fig:dash-routes}
-\end{subfigure}
-\hfill
-\begin{subfigure}{0.49\linewidth}
-  \includegraphics[width=\linewidth]{dashboard/stops.png}
-  \caption{Stops.}
-  \label{fig:dash-stops}
-\end{subfigure}
-\caption{Ranking of routes with the hour profile of route 178, ranking and map of stops.}
-\end{figure}
-
 \section{Project Planning}
 
 The whole pipeline is implemented, so the remaining work is mostly about running it on more data, improving the results
@@ -1263,7 +1288,7 @@ and preparing the final deliverables:
   based on more days and different weather,
   \item \textbf{Delay prediction}: retrain and evaluate the model on the longer history and check if it still beats the
   baselines in all scenarios,
-  \item \textbf{Weather impact}: with more data check again the relation between weather and delays and 
+  \item \textbf{Weather impact}: with more data check again the relation between weather and delays and
   potentially add the ranking of lines and stops most sensitive to bad weather if the results are reliable,
   \item \textbf{Online part}: run all the modules for a longer time (currently only data collection is running continuously) and check the
   memory usage and the delay of the stream on our machine,
@@ -1274,7 +1299,7 @@ and preparing the final deliverables:
 
 In this milestone AI was used to:
 \begin{itemize}
-    \item Write parts of the code (Spark jobs for the historical aggregates, parts of the ML EDA and model evaluation notebooks, the extensions of the model training script, ... \todo{add yours}), review and debug the system
+    \item Write parts of the code (Spark jobs for the historical aggregates, parts of the ML EDA and model evaluation notebooks, the extensions of the model training script, parts of test scripts, review and debug the system
     \item Write initial versions of some report sections, structure the text, correct grammatical and linguistic errors, generate tables
 \end{itemize}
 
@@ -1284,7 +1309,6 @@ Exemplary chat logs or instructions for AI can be found in the \texttt{docs/ai-l
 
 Table~\ref{tab:responsibilities} shows the work done by each team member in this milestone.
 
-\todo{add your work}
 
 \begin{table}[H]
 \centering
@@ -1297,7 +1321,7 @@ Table~\ref{tab:responsibilities} shows the work done by each team member in this
 Emil Łasocha & EDA of the ML data set, model training script with the no-change baseline and optional
 parameters, notebook with the model evaluation & Added: EDA of the ML data set, training of the delay model and model registry, delay prediction, model evaluation, evaluation of ML models in the tests document \\
 \hline
-Michał Szewczak & Refactoring of the dashboard into separate views and modules, new look and functionalities, tests of the dashboard & - \\
+Michał Szewczak & Refactoring of the dashboard into separate views and modules, new look and functionalities, tests of the dashboard & Added: Dashboard description section \\
 \hline
 Sebastian Trojan & Airflow DAGs, Spark Structured Streaming with online features and inference, Cassandra schema,
 first version of the dashboard, model training and registry, first version of the history loading & Updated: architecture diagram, Speed Layer description. \\
