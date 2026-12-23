@@ -974,7 +974,7 @@ partial sums are saved in HDFS and then added up and written to Cassandra (Secti
 
 \subsection{Speed Layer}
 
-The Speed Layer is implemented using Apache Spark Structured Streaming. It continuously processes GPS, weather, and air quality observations received from three separate Apache Kafka topics. Each stream operates independently and processes incoming records in micro-batches, triggered every 30 seconds by default. Checkpoints are maintained in HDFS, allowing processing to resume after application restarts.
+The Speed Layer is implemented using Apache Spark Structured Streaming. It continuously processes GPS, weather, and air quality observations received from three separate Apache Kafka topics. Each stream operates independently and processes incoming records in micro-batches, triggered every 10 seconds. Checkpoints are maintained in HDFS, allowing processing to resume after application restarts.
 
 Incoming records are parsed, validated, and transformed into a consistent format. Invalid observations and duplicates are removed, while timestamps are standardised to UTC. Weather and air quality measurements are stored in dedicated Cassandra tables, where they are available for both the dashboard and GPS data enrichment.
 
@@ -1247,7 +1247,7 @@ The alerts are shown only on the page; notifications outside the dashboard (e-ma
 
 The data of the last 2 hours are shown.
 \begin{itemize}
-  \item \textbf{Weather}:number of stations, mean, minimum and maximum air temperature, stations with precipitation, mean wind
+  \item \textbf{Weather}: number of stations, mean, minimum and maximum air temperature, stations with precipitation, mean wind
   speed, a map of stations coloured by the air temperature, a table with all measurements (including the road temperature and the wind
   direction) and a trend of the air temperature of one station or of all stations together. The precipitation of the stations Torwar,
   Płochocińska and Siekierkowska uses specific thresholds and is known to be biased, so these stations are marked with an asterisk.
@@ -1292,6 +1292,7 @@ and preparing the final deliverables:
   potentially add the ranking of lines and stops most sensitive to bad weather if the results are reliable,
   \item \textbf{Online part}: run all the modules for a longer time (currently only data collection is running continuously) and check the
   memory usage and the delay of the stream on our machine,
+  \item \textbf{Dashboard}: further develop and improve the dashboard,
   \item \textbf{Final report and presentation}: describe the final results and show the working system.
 \end{itemize}
 
@@ -1299,7 +1300,7 @@ and preparing the final deliverables:
 
 In this milestone AI was used to:
 \begin{itemize}
-    \item Write parts of the code (Spark jobs for the historical aggregates, parts of the ML EDA and model evaluation notebooks, the extensions of the model training script, parts of test scripts, review and debug the system
+    \item Write parts of the code, including infrastructure and automation scripts, Spark batch and streaming jobs, historical aggregates, ML EDA and model evaluation notebooks, extensions of the model training script, parts of the dashboard and test scripts, as well as review and debug the system.
     \item Write initial versions of some report sections, structure the text, correct grammatical and linguistic errors, generate tables
 \end{itemize}
 

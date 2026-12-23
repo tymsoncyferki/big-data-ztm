@@ -47,6 +47,9 @@ CLAUDE.md
 *:Zone.Identifier
 commands.md
 check_gps_refresh.py
+/docs/milestone_*/tests/STEM_Test*
+!/docs/milestone_*/tests/STEM_Test.pdf
+!/docs/milestone_*/tests/STEM_Test.tex
 /docs/milestone_*/STEM_Report*
 !/docs/milestone_*/STEM_Report.pdf
 !/docs/milestone_*/STEM_Report.tex
