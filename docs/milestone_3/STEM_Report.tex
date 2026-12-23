@@ -974,17 +974,52 @@ partial sums are saved in HDFS and then added up and written to Cassandra (Secti
 
 \subsection{Speed Layer}
 
-The Speed Layer is implemented using Apache Spark Structured Streaming. It continuously processes GPS, weather, and air quality observations received from three separate Apache Kafka topics. Each stream operates independently and processes incoming records in micro-batches, triggered every 10 seconds. Checkpoints are maintained in HDFS, allowing processing to resume after application restarts.
+The Speed Layer is implemented using Apache Spark Structured Streaming.
+It continuously processes GPS, weather, and air quality observations
+received from three separate Apache Kafka topics. Each stream operates
+independently and processes incoming records in micro-batches, triggered
+every 10 seconds. Checkpoints are maintained in HDFS, allowing processing
+to resume after application restarts.
 
-Incoming records are parsed, validated, and transformed into a consistent format. Invalid observations and duplicates are removed, while timestamps are standardised to UTC. Weather and air quality measurements are stored in dedicated Cassandra tables, where they are available for both the dashboard and GPS data enrichment.
+Incoming records are parsed, validated, and transformed into a consistent
+format. Invalid observations and duplicates are removed, while timestamps
+are standardised to UTC. Weather and air quality measurements are stored
+in dedicated Cassandra tables, where they are available for both the
+dashboard and GPS data enrichment.
 
-GPS observations are enriched with GTFS timetable information from the \texttt{schedule\_stops} dataset prepared by the Batch Layer. The streaming application uses the timetable corresponding to each service date to identify vehicle routes and nearby scheduled stops. This allows approximate deviations from planned departure times to be calculated.
+GPS observations are enriched with GTFS timetable information from the
+\texttt{schedule\_stops} dataset prepared by the Batch Layer. The streaming
+application retrieves the active timetable for each service date and
+restricts it to the trips present in the current micro-batch to reduce
+processing time. Vehicle positions are then matched to nearby scheduled
+stops, allowing approximate deviations from planned departure times
+to be calculated.
 
-For delay prediction, Spark combines current GPS observations with approximately 20 minutes of historical vehicle data. Previous observations are initially retrieved from Cassandra and subsequently maintained in a cache, reducing repeated database reads during consecutive micro-batches. Weather and air quality measurements are also retrieved from Cassandra and incorporated into the current observations. The resulting data is processed using the shared feature engineering functions described earlier in the report.
+For delay prediction, Spark combines current GPS observations with
+approximately 20 minutes of historical vehicle data. Previous observations
+are initially retrieved from Cassandra and subsequently maintained in
+a rolling cache to reduce repeated database reads. If the required
+history is unavailable in the cache, it is retrieved directly from
+Cassandra.
 
-The streaming application loads the trained prediction model from HDFS and uses the prepared features to predict vehicle delays approximately 10 minutes ahead. Missing environmental measurements do not prevent prediction, as the model can handle incomplete observations. If the trained model is unavailable, GPS observations are still processed and stored without predictions.
+Weather and air quality measurements are matched to GPS observations
+based on their geographical location and time. The resulting data is
+processed using the shared feature engineering functions described
+earlier in the report, ensuring consistency between model training
+and online prediction.
 
-The processed GPS observations, estimated delays, predictions, and corresponding model information are written to Cassandra. Together with the environmental measurements, these results provide the data used by the Streamlit dashboard.
+The streaming application loads the trained prediction model from HDFS
+and uses the prepared features to predict vehicle delays approximately
+10 minutes ahead. The application automatically detects and loads new
+model versions without requiring a restart. Missing environmental
+measurements do not prevent prediction. If no trained model is available,
+GPS observations are still processed and stored without predictions.
+
+The processed GPS observations, estimated delays, predictions, and
+corresponding model information are written to Cassandra. Online
+observations are retained for 48 hours and, together with the
+environmental measurements, provide the data used by the Streamlit
+dashboard.
 
 \subsection{Serving Layer}
 
