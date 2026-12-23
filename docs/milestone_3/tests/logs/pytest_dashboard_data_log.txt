@@ -1,0 +1,19 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\andrz\big-data-ztm\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\andrz\big-data-ztm
+plugins: anyio-4.16.0
+collecting ... collected 4 items
+
+tests/test_dashboard_data.py::test_query_shape_and_partition_fanout PASSED [ 25%]
+tests/test_dashboard_data.py::test_truncation_reports_effective_window PASSED [ 50%]
+tests/test_dashboard_data.py::test_failed_query_raises PASSED            [ 75%]
+tests/test_dashboard_data.py::test_empty_history_table_has_expected_columns PASSED [100%]
+
+- generated xml file: C:\Users\andrz\big-data-ztm\docs\milestone_3\tests\logs\pytest_dashboard_data.xml -
+============================== slowest durations ==============================
+0.04s call     tests/test_dashboard_data.py::test_truncation_reports_effective_window
+0.01s call     tests/test_dashboard_data.py::test_query_shape_and_partition_fanout
+
+(10 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 4 passed in 2.15s ==============================

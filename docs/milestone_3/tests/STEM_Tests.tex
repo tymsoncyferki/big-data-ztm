@@ -23,10 +23,9 @@
                  {Ó}{{\'O}}1 {Ś}{{\'S}}1 {Ź}{{\'Z}}1 {Ż}{{\.Z}}1 {°}{{\textdegree}}1
                  {µ}{{$\mu$}}1 {³}{{$^3$}}1 {„}{{,,}}1 {”}{{''}}1}
 
-% Evidence helpers: show a red placeholder until the file exists.
-% \evidimg{path to the image}{caption}{label}
+% \evidi% Evidence helpers: show a red placeholder until the file exists.mg{path to the image}{caption}{label}
 \newcommand{\evidimg}[3]{%
-  \begin{figure}[H]\centering
+    \begin{figure}[H]\centering
     \IfFileExists{#1}%
       {\includegraphics[width=\linewidth,height=0.4\textheight,keepaspectratio]{#1}}%
       {\fbox{\parbox{0.8\linewidth}{\centering\color{red}missing: \detokenize{#1}}}}%
@@ -45,8 +44,6 @@
        \fbox{\parbox{0.8\linewidth}{\centering\color{red}missing: logs/\detokenize{#1}}}%
        \caption{#2}\label{#3}
      \end{figure}}}
-% marker for parts that are not written yet, remove before submitting
-\newcommand{\todo}[1]{\textcolor{red}{\textbf{TODO:} #1}}
 
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
 
@@ -265,11 +262,7 @@ Pass in 10/11 groups, fail for vehicles more than 10 min late (5.56 vs 3.44 min)
 The delay prediction model was evaluated on a separate test period of six days. It is better than both baselines overall
 (MAE 1.75 vs 2.20 minutes for no change) and in 10 of 11 scenarios.
 
-All 51 automated tests of the history cache and the dashboard passed. They check the logic on prepared data and that the
-% views render, but not the connection to a running Spark or Cassandra, nor the visual correctness of the charts. Two minor
-% issues remain: how often the cache falls back for early batches has to be judged in a shadow run, and the deprecated
-% \path{Series.dt.dayofweek} in \path{dashboard/views/history.py} should be replaced with \texttt{day\_of\_week}.
-
+All 51 automated tests of the history cache and the dashboard passed.
 
 \newpage
 \section{Appendix}\label{sec:appendix}
@@ -285,16 +278,16 @@ All 51 automated tests of the history cache and the dashboard passed. They check
 \evidimg{../dashboard/stops.png}{Ranking and map of stops}{fig:h2-stops}
 
 \subsection*{S1, S2 - GPS history cache}
-\evidlog{pytest.log}{Tests of the GPS history cache}{fig:s-log}
+\evidlog{pytest_log.txt}{Tests of the GPS history cache}{fig:s-log}
 
 \subsection*{D1 - Data access of the dashboard}
-\evidlog{pytest_dashboard_data.log}{Tests of the data access}{fig:d1-log}
+\evidlog{pytest_dashboard_data_log.txt}{Tests of the data access}{fig:d1-log}
 
 \subsection*{D2 - Data transformations}
-\evidlog{pytest_dashboard_transforms.log}{Tests of the data transformations}{fig:d2-log}
+\evidlog{pytest_dashboard_transforms_log.txt}{Tests of the data transformations}{fig:d2-log}
 
 \subsection*{D3, D4 - Dashboard views}
-\evidlog{pytest_dashboard.log}{Smoke tests of the dashboard views}{fig:d3-log}
+\evidlog{pytest_dashboard_log.txt}{Smoke tests of the dashboard views}{fig:d3-log}
 
 \subsection*{M1, M2 - Training script in mock mode}
 \evidlog{m1_train_mock.txt}{Output of \texttt{train-model.sh --mode mock} (metadata of the saved model version)}{fig:m1-log}

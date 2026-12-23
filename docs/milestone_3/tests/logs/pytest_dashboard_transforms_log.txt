@@ -1,0 +1,35 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\andrz\big-data-ztm\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\andrz\big-data-ztm
+plugins: anyio-4.16.0
+collecting ... collected 14 items
+
+tests/test_dashboard_transforms.py::test_most_recent_keeps_newest_and_does_not_mutate PASSED [  7%]
+tests/test_dashboard_transforms.py::test_to_warsaw_naive_aware_and_dst PASSED [ 14%]
+tests/test_dashboard_transforms.py::test_to_minutes_early_and_late_only_clamped PASSED [ 21%]
+tests/test_dashboard_transforms.py::test_weighted_kpis_empty_and_zero_visits PASSED [ 28%]
+tests/test_dashboard_transforms.py::test_weighted_kpis_weighting PASSED  [ 35%]
+tests/test_dashboard_transforms.py::test_status_counts_has_all_six_and_other PASSED [ 42%]
+tests/test_dashboard_transforms.py::test_filter_vehicle_type PASSED      [ 50%]
+tests/test_dashboard_transforms.py::test_truncate_label_and_unique PASSED [ 57%]
+tests/test_dashboard_transforms.py::test_hour_buckets_across_midnight_and_year PASSED [ 64%]
+tests/test_dashboard_transforms.py::test_hour_buckets_dst_day_is_utc_based PASSED [ 71%]
+tests/test_dashboard_transforms.py::test_truncation_detection PASSED     [ 78%]
+tests/test_dashboard_transforms.py::test_contiguous_segments_break_on_invalid PASSED [ 85%]
+tests/test_dashboard_transforms.py::test_pearson_and_previous_period PASSED [ 92%]
+tests/test_dashboard_transforms.py::test_natural_key_numeric_first PASSED [100%]
+
+- generated xml file: C:\Users\andrz\big-data-ztm\docs\milestone_3\tests\logs\pytest_dashboard_transforms.xml -
+============================== slowest durations ==============================
+0.02s call     tests/test_dashboard_transforms.py::test_most_recent_keeps_newest_and_does_not_mutate
+0.01s call     tests/test_dashboard_transforms.py::test_to_minutes_early_and_late_only_clamped
+0.01s call     tests/test_dashboard_transforms.py::test_contiguous_segments_break_on_invalid
+0.01s call     tests/test_dashboard_transforms.py::test_pearson_and_previous_period
+0.01s call     tests/test_dashboard_transforms.py::test_to_warsaw_naive_aware_and_dst
+0.01s call     tests/test_dashboard_transforms.py::test_weighted_kpis_empty_and_zero_visits
+0.01s call     tests/test_dashboard_transforms.py::test_status_counts_has_all_six_and_other
+0.01s call     tests/test_dashboard_transforms.py::test_filter_vehicle_type
+
+(34 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================= 14 passed in 1.20s ==============================

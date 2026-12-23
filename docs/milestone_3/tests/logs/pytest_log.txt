@@ -1,0 +1,64 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\andrz\big-data-ztm\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\andrz\big-data-ztm
+plugins: anyio-4.16.0
+collecting ... collected 20 items
+
+tests/test_dashboard_apptest.py::test_views_render[normal-GPS Vehicles] PASSED [  5%]
+tests/test_dashboard_apptest.py::test_views_render[normal-ML Predictions] PASSED [ 10%]
+tests/test_dashboard_apptest.py::test_views_render[normal-Weather & Air Quality] PASSED [ 15%]
+tests/test_dashboard_apptest.py::test_views_render[normal-Delay History] PASSED [ 20%]
+tests/test_dashboard_apptest.py::test_views_render[empty-GPS Vehicles] PASSED [ 25%]
+tests/test_dashboard_apptest.py::test_views_render[empty-ML Predictions] PASSED [ 30%]
+tests/test_dashboard_apptest.py::test_views_render[empty-Weather & Air Quality] PASSED [ 35%]
+tests/test_dashboard_apptest.py::test_views_render[empty-Delay History] PASSED [ 40%]
+tests/test_dashboard_apptest.py::test_views_render[mock_only-GPS Vehicles] PASSED [ 45%]
+tests/test_dashboard_apptest.py::test_views_render[mock_only-ML Predictions] PASSED [ 50%]
+tests/test_dashboard_apptest.py::test_views_render[mock_only-Weather & Air Quality] PASSED [ 55%]
+tests/test_dashboard_apptest.py::test_views_render[mock_only-Delay History] PASSED [ 60%]
+tests/test_dashboard_apptest.py::test_views_render[all_statuses-GPS Vehicles] PASSED [ 65%]
+tests/test_dashboard_apptest.py::test_views_render[all_statuses-ML Predictions] PASSED [ 70%]
+tests/test_dashboard_apptest.py::test_views_render[all_statuses-Weather & Air Quality] PASSED [ 75%]
+tests/test_dashboard_apptest.py::test_views_render[all_statuses-Delay History] PASSED [ 80%]
+tests/test_dashboard_apptest.py::test_cassandra_error_is_friendly[GPS Vehicles] PASSED [ 85%]
+tests/test_dashboard_apptest.py::test_cassandra_error_is_friendly[ML Predictions] PASSED [ 90%]
+tests/test_dashboard_apptest.py::test_cassandra_error_is_friendly[Weather & Air Quality] PASSED [ 95%]
+tests/test_dashboard_apptest.py::test_cassandra_error_is_friendly[Delay History] PASSED [100%]
+
+============================== warnings summary ===============================
+tests/test_dashboard_apptest.py::test_views_render[normal-Delay History]
+tests/test_dashboard_apptest.py::test_views_render[normal-Delay History]
+tests/test_dashboard_apptest.py::test_views_render[mock_only-Delay History]
+tests/test_dashboard_apptest.py::test_views_render[mock_only-Delay History]
+tests/test_dashboard_apptest.py::test_views_render[all_statuses-Delay History]
+tests/test_dashboard_apptest.py::test_views_render[all_statuses-Delay History]
+  C:\Users\andrz\big-data-ztm\dashboard\views\history.py:90: Pandas4Warning: Series.dt.dayofweek is deprecated and will be removed in a future version. Use Series.dt.day_of_week instead.
+    d["is_weekend"] = d["day"].dt.dayofweek >= 5
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: C:\Users\andrz\big-data-ztm\docs\milestone_3\tests\logs\pytest_dashboard.xml -
+============================== slowest durations ==============================
+1.92s call     tests/test_dashboard_apptest.py::test_views_render[normal-GPS Vehicles]
+0.91s call     tests/test_dashboard_apptest.py::test_views_render[normal-Delay History]
+0.87s call     tests/test_dashboard_apptest.py::test_views_render[mock_only-Delay History]
+0.85s call     tests/test_dashboard_apptest.py::test_views_render[all_statuses-Delay History]
+0.80s call     tests/test_dashboard_apptest.py::test_views_render[normal-ML Predictions]
+0.54s call     tests/test_dashboard_apptest.py::test_views_render[all_statuses-ML Predictions]
+0.52s call     tests/test_dashboard_apptest.py::test_views_render[all_statuses-Weather & Air Quality]
+0.52s call     tests/test_dashboard_apptest.py::test_views_render[mock_only-ML Predictions]
+0.51s call     tests/test_dashboard_apptest.py::test_views_render[normal-Weather & Air Quality]
+0.47s call     tests/test_dashboard_apptest.py::test_views_render[mock_only-Weather & Air Quality]
+0.45s call     tests/test_dashboard_apptest.py::test_views_render[all_statuses-GPS Vehicles]
+0.41s call     tests/test_dashboard_apptest.py::test_views_render[empty-Weather & Air Quality]
+0.40s call     tests/test_dashboard_apptest.py::test_views_render[mock_only-GPS Vehicles]
+0.39s call     tests/test_dashboard_apptest.py::test_views_render[empty-GPS Vehicles]
+0.37s call     tests/test_dashboard_apptest.py::test_views_render[empty-Delay History]
+0.37s call     tests/test_dashboard_apptest.py::test_views_render[empty-ML Predictions]
+0.30s call     tests/test_dashboard_apptest.py::test_cassandra_error_is_friendly[Delay History]
+0.23s call     tests/test_dashboard_apptest.py::test_cassandra_error_is_friendly[Weather & Air Quality]
+0.23s call     tests/test_dashboard_apptest.py::test_cassandra_error_is_friendly[ML Predictions]
+0.22s call     tests/test_dashboard_apptest.py::test_cassandra_error_is_friendly[GPS Vehicles]
+
+(40 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================= 20 passed, 6 warnings in 13.21s =======================
